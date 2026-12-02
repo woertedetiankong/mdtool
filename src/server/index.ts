@@ -9,12 +9,54 @@ import {
   runDreamPreview,
   saveDreamApiSettings,
 } from './dreamService.js';
-import { pickDirectoryNative } from './folderPicker.js';
+import {
+  createSubdirectory,
+  listDirectories,
+  pickDirectoryNative,
+} from './folderPicker.js';
 import { installWikiSkill } from './skillService.js';
 import { WikiService } from './wikiService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const MIGRATE_SKIP_NAMES = new Set(['.git', 'node_modules', '.trash']);
+
+/**
+ * Recursively copy files/directories from `src` to `dst` without overwriting existing files.
+ * Uses readdirSync + copyFileSync instead of fs.cpSync because Node.js 22.x on Windows has
+ * a bug where fs.cpSync silently skips directories when the target path contains non-ASCII
+ * (e.g. Chinese) characters.
+ */
+function copyPathNoOverwrite(src: string, dst: string): number {
+  const stat = fs.lstatSync(src);
+  if (stat.isSymbolicLink()) {
+    return 0;
+  }
+  if (stat.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    let copied = 0;
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      if (MIGRATE_SKIP_NAMES.has(entry.name)) continue;
+      copied += copyPathNoOverwrite(path.join(src, entry.name), path.join(dst, entry.name));
+    }
+    return copied;
+  }
+  if (stat.isFile()) {
+    if (fs.existsSync(dst)) {
+      return 0;
+    }
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    try {
+      fs.utimesSync(dst, stat.atime, stat.mtime);
+    } catch {
+      // Best-effort timestamp preservation
+    }
+    return 1;
+  }
+  return 0;
+}
 
 export interface ServerOptions {
   wikiDir: string;
@@ -244,11 +286,46 @@ export async function createServer(options: ServerOptions) {
 
   // Native OS folder picker (Windows PowerShell / macOS osascript / Linux zenity)
   app.post('/api/settings/pick-folder', async (_req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        controller.abort();
+      }
+    });
     try {
-      const result = await pickDirectoryNative(currentWikiDir);
+      const result = await pickDirectoryNative(currentWikiDir, controller.signal);
+      if (!res.writableEnded) {
+        res.json(result);
+      }
+    } catch (err) {
+      if (!res.writableEnded) {
+        res.status(500).json({ error: (err as Error).message });
+      }
+    }
+  });
+
+  // In-page directory browser fallback (works even in isolated/headless desktops)
+  app.get('/api/settings/list-dirs', (req, res) => {
+    const requested = req.query.path ? String(req.query.path) : undefined;
+    try {
+      const result = listDirectories(requested ? expandHome(requested) : undefined, currentWikiDir);
       res.json(result);
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/settings/mkdir', (req, res) => {
+    const { parentPath, name } = (req.body || {}) as { parentPath?: string; name?: string };
+    if (!parentPath || !name) {
+      res.status(400).json({ error: '缺少父目录路径或文件夹名称' });
+      return;
+    }
+    try {
+      const result = createSubdirectory(expandHome(parentPath), name);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
     }
   });
 
@@ -300,17 +377,19 @@ export async function createServer(options: ServerOptions) {
 
       fs.mkdirSync(targetDir, { recursive: true });
 
-      let migrated = false;
+      let copiedFiles = 0;
       if (migrateExisting && fs.existsSync(prevDir)) {
-        for (const item of ['_index.md', 'topics', 'assets']) {
-          const src = path.join(prevDir, item);
-          const dst = path.join(targetDir, item);
-          if (fs.existsSync(src)) {
-            fs.cpSync(src, dst, { recursive: true, force: false });
-            migrated = true;
+        for (const entry of fs.readdirSync(prevDir, { withFileTypes: true })) {
+          if (MIGRATE_SKIP_NAMES.has(entry.name) || entry.name.startsWith('.')) {
+            continue;
           }
+          copiedFiles += copyPathNoOverwrite(
+            path.join(prevDir, entry.name),
+            path.join(targetDir, entry.name),
+          );
         }
       }
+      const migrated = copiedFiles > 0;
 
       const nextWiki = new WikiService(targetDir);
       await nextWiki.ensureInitialized(!migrated);

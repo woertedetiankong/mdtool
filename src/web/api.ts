@@ -109,8 +109,26 @@ export const api = {
     });
   },
 
-  pickFolder(): Promise<{ supported: boolean; cancelled: boolean; path?: string }> {
+  pickFolder(): Promise<{ supported: boolean; cancelled: boolean; path?: string; reason?: string }> {
     return request('/api/settings/pick-folder', { method: 'POST' });
+  },
+
+  listDirs(dirPath?: string): Promise<{
+    currentPath: string;
+    parentPath: string | null;
+    roots: Array<{ label: string; path: string }>;
+    entries: Array<{ name: string; path: string }>;
+  }> {
+    const query = dirPath ? `?path=${encodeURIComponent(dirPath)}` : '';
+    return request(`/api/settings/list-dirs${query}`);
+  },
+
+  createDir(parentPath: string, name: string): Promise<{ path: string }> {
+    return request('/api/settings/mkdir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parentPath, name }),
+    });
   },
 
   changeWikiDir(params: {
