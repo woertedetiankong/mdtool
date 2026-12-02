@@ -1,0 +1,55 @@
+# MDTool · 本地 AI 技术活体 Wiki 工作台
+
+面向同时使用 **Antigravity / Claude Code / Codex** 开发者的本地技术知识沉淀工具（借鉴 Anthropic `knowledge-wiki` 的 Analyzer + Organizer 双阶段知识治理规范）：
+
+- **零第三方 API Key、零日志格式兼容坑**：跨三端 `/wiki` Skill 直接在当前最热上下文增量写入本地 Markdown；
+- **演进不堆砌 + 防敏感泄露**：AI 先查 `_index.md` 地图优先合并旧词条，严禁写入密钥/Token，冲突显式标 `CONFLICT`，积累多了用 `/wiki organize` 自动去重归类与修复内链；
+- **高颜值图表 + 白板微调**：原生渲染现代风 `svg` 架构图、美化版 `mermaid`（支持一键切手绘风），并集成按需懒加载 **Excalidraw 中文白板**（Mermaid 一键转可拖拽白板，保存为 `.excalidraw.svg` 无限次二次编辑）；
+- **实时联动 + 一键交付**：文件监听 SSE 自动刷新（AI 写完网页秒同步）、右侧悬浮目录、反向链接、Git Diff 回滚、一键复制干净 MD、以及 **零重型依赖一键导出 `.docx`**（自动嵌入纯矢量 SVG + 2x 高清 PNG，Word 右键「转换为形状」可直接编辑）。
+
+---
+
+## 快速开始（发给朋友 1 分钟上手）
+
+### 方式一：一键启动脚本（最省心）
+- **Windows**：直接双击根目录的 **`启动知识库.bat`**（首次自动安装依赖、构建、初始化 `~/ai-wiki` 并同步三端 `/wiki` Skill，随后自动打开浏览器）。
+- **macOS / Linux**：终端执行 `./start.sh`。
+
+### 方式二：命令行手动运行
+
+```bash
+# 1. 安装依赖并构建（国内推荐加 npmmirror）
+npm install --legacy-peer-deps --registry=https://registry.npmmirror.com
+npm run build
+
+# 2. 初始化本地知识库 (默认 ~/ai-wiki) 并一键安装跨三端 /wiki Skill
+node dist/cli/index.js init
+# 自定义路径：node dist/cli/index.js init --dir D:/my-tech-wiki
+
+# 3. 启动本地 Web 知识库工作台（端口已启动时自动打开现有服务，不报错）
+node dist/cli/index.js serve --open
+```
+
+---
+
+## 日常怎么用？
+
+1. **在 Antigravity / Claude Code / Codex 聊完技术细节或排查完 Bug 后**，直接输入：
+   ```text
+   /wiki 记住这个排查根因和架构图
+   ```
+   AI 会自动读 `_index.md` → 合并进对应主题词条 → 归档本地截图到 `assets/` → 自动 `git commit` → **已打开的网页自动刷新同步**。
+2. **需要回忆历史经验时**（按需召回，绝不污染上下文）：
+   ```text
+   /wiki 查 Redis 分布式锁
+   ```
+3. **攒了 15~20 篇后定期大扫除**：
+   ```text
+   /wiki organize
+   ```
+   自动合并重复词条、重命名模糊文件名、归类子目录并修复全库 `[[slug]]` 双向内链。
+4. **在本地工作台（`http://127.0.0.1:3456`）高效查阅与微调**：
+   - `Ctrl + K` 毫秒级全文搜索，或直接点击文章顶部的 `#tag` 按标签筛选；
+   - 侧边栏琥珀色 `⚠` 图标一键筛出所有包含待裁决 `CONFLICT` 的文章；
+   - Mermaid 图点 **「白板编辑」** 一键转 Excalidraw 自由拖拽批注，存为 `.excalidraw.svg` 随时 **「白板继续编辑」**；
+   - 点击 **「复制 MD」** 一键复制无 Frontmatter 的干净正文粘贴到飞书/钉钉，或点 **「导出 Word」** 生成图文并茂的 `.docx`。

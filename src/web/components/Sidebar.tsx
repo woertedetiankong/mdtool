@@ -1,0 +1,182 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderCog,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
+import type { TreeNode, WikiStats } from '../types';
+
+interface SidebarProps {
+  tree: TreeNode[];
+  stats: WikiStats | null;
+  activePath: string;
+  onSelect: (path: string) => void;
+  onOpenSearch: () => void;
+  onNewDoc: () => void;
+  onRefresh: () => void;
+  onOpenDirSettings: () => void;
+}
+
+function collectConflictNodes(nodes: TreeNode[]): TreeNode[] {
+  const out: TreeNode[] = [];
+  for (const n of nodes) {
+    if (n.type === 'file' && n.hasConflict) out.push(n);
+    if (n.children) out.push(...collectConflictNodes(n.children));
+  }
+  return out;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  tree,
+  stats,
+  activePath,
+  onSelect,
+  onOpenSearch,
+  onNewDoc,
+  onRefresh,
+  onOpenDirSettings,
+}) => {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [onlyConflicts, setOnlyConflicts] = useState(false);
+
+  const conflictNodes = useMemo(() => collectConflictNodes(tree), [tree]);
+
+  const toggleFolder = (path: string) => {
+    setCollapsed((prev) => ({ ...prev, [path]: !prev[path] }));
+  };
+
+  const renderNode = (node: TreeNode, depth = 0) => {
+    const paddingLeft = 8 + depth * 14;
+
+    if (node.type === 'folder') {
+      const isCollapsed = Boolean(collapsed[node.path]);
+      return (
+        <div key={node.path}>
+          <div
+            className="tree-item"
+            style={{ paddingLeft }}
+            onClick={() => toggleFolder(node.path)}
+          >
+            {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+            {isCollapsed ? <Folder size={15} /> : <FolderOpen size={15} />}
+            <span className="tree-item-label">{node.title}</span>
+          </div>
+          {!isCollapsed &&
+            node.children?.map((child) => renderNode(child, depth + 1))}
+        </div>
+      );
+    }
+
+    const isActive = node.path === activePath;
+    return (
+      <div
+        key={node.path}
+        className={`tree-item ${isActive ? 'active' : ''}`}
+        style={{ paddingLeft: paddingLeft + 6 }}
+        onClick={() => onSelect(node.path)}
+        title={node.hasConflict ? `${node.path}（包含待裁决 CONFLICT）` : node.path}
+      >
+        <FileText size={14} style={{ flexShrink: 0 }} />
+        <span className="tree-item-label">{node.title}</span>
+        {node.hasConflict && (
+          <span className="conflict-badge" title="包含待裁决的 CONFLICT 冲突">
+            <AlertTriangle size={12} />
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <aside className="sidebar">
+      <div className="sidebar-header">
+        <div className="brand">
+          <span className="brand-badge">
+            <BookOpen size={15} />
+          </span>
+          <span>MDTool Wiki</span>
+        </div>
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={onRefresh}
+          title="刷新本地文件列表"
+        >
+          <RefreshCw size={14} />
+        </button>
+      </div>
+
+      <button className="sidebar-search-btn" onClick={onOpenSearch}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <Search size={14} />
+          <span>全文搜索笔记...</span>
+        </span>
+        <span className="kbd">Ctrl K</span>
+      </button>
+
+      <div className="sidebar-actions">
+        <button
+          className="btn btn-sm"
+          style={{ flex: 1 }}
+          onClick={onNewDoc}
+        >
+          <Plus size={14} />
+          <span>新建笔记</span>
+        </button>
+        {conflictNodes.length > 0 && (
+          <button
+            className={`btn btn-sm ${onlyConflicts ? 'btn-warning-active' : ''}`}
+            onClick={() => setOnlyConflicts((v) => !v)}
+            title="只看包含待裁决 CONFLICT 冲突的笔记"
+          >
+            <AlertTriangle size={13} style={{ color: 'var(--warning)' }} />
+            <span>{conflictNodes.length}</span>
+          </button>
+        )}
+      </div>
+
+      <div className="sidebar-tree">
+        {onlyConflicts ? (
+          conflictNodes.length === 0 ? (
+            <div style={{ padding: '16px 12px', fontSize: 13, color: 'var(--text-muted)' }}>
+              当前没有待裁决冲突
+            </div>
+          ) : (
+            conflictNodes.map((node) => renderNode(node, 0))
+          )
+        ) : tree.length === 0 ? (
+          <div style={{ padding: '16px 12px', fontSize: 13, color: 'var(--text-muted)' }}>
+            暂无笔记，试试在 AI 对话里输入 <code>/wiki</code>
+          </div>
+        ) : (
+          tree.map((node) => renderNode(node, 0))
+        )}
+      </div>
+
+      {stats && (
+        <div className="sidebar-footer">
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>共 {stats.totalDocs} 篇笔记</span>
+            <span>{stats.totalAssets} 张图</span>
+          </div>
+          <button
+            type="button"
+            className="sidebar-path-btn"
+            onClick={onOpenDirSettings}
+            title={`当前位置：${stats.wikiDir}\n点击自定义知识库存放位置`}
+          >
+            <FolderCog size={13} style={{ flexShrink: 0, color: 'var(--accent)' }} />
+            <span className="sidebar-path">{stats.wikiDir}</span>
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+};

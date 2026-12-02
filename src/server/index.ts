@@ -1,0 +1,396 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expandHome, saveConfig } from './config.js';
+import { pickDirectoryNative } from './folderPicker.js';
+import { installWikiSkill } from './skillService.js';
+import { WikiService } from './wikiService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export interface ServerOptions {
+  wikiDir: string;
+  port: number;
+  host?: string;
+}
+
+export async function createServer(options: ServerOptions) {
+  let currentWikiDir = expandHome(options.wikiDir);
+  let wiki = new WikiService(currentWikiDir);
+  await wiki.ensureInitialized(true);
+
+  const app = express();
+  app.use(express.json({ limit: '25mb' }));
+
+  // Health & wiki metadata
+  app.get('/api/meta', (_req, res) => {
+    res.json({
+      ...wiki.getStats(),
+      platform: process.platform,
+    });
+  });
+
+  // Directory tree + slug lookup map for [[slug]] wikilinks
+  app.get('/api/tree', (_req, res) => {
+    try {
+      res.json({
+        tree: wiki.getTree(),
+        stats: wiki.getStats(),
+        slugMap: wiki.getSlugMap(),
+      });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Read single markdown document
+  app.get('/api/file', (req, res) => {
+    const filePath = String(req.query.path || '');
+    if (!filePath) {
+      res.status(400).json({ error: 'Missing path parameter' });
+      return;
+    }
+    try {
+      res.json(wiki.readDocument(filePath));
+    } catch (err) {
+      res.status(404).json({ error: (err as Error).message });
+    }
+  });
+
+  // Save / create markdown document
+  app.put('/api/file', async (req, res) => {
+    const { path: filePath, content, commitMessage } = req.body as {
+      path?: string;
+      content?: string;
+      commitMessage?: string;
+    };
+    if (!filePath || typeof content !== 'string') {
+      res.status(400).json({ error: 'Missing path or content' });
+      return;
+    }
+    try {
+      const result = await wiki.writeDocument(filePath, content, commitMessage);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Delete markdown document
+  app.delete('/api/file', async (req, res) => {
+    const filePath = String(req.query.path || '');
+    if (!filePath) {
+      res.status(400).json({ error: 'Missing path parameter' });
+      return;
+    }
+    try {
+      await wiki.deleteDocument(filePath);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Full-text & tag search
+  app.get('/api/search', (req, res) => {
+    const q = String(req.query.q || '');
+    const tag = req.query.tag ? String(req.query.tag) : undefined;
+    try {
+      res.json({ results: wiki.search(q, tag) });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Real-time SSE file change notifications (auto-refreshes UI when /wiki writes on disk)
+  const sseClients = new Set<express.Response>();
+  app.get('/api/events', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+    res.write('event: connected\ndata: {"ok":true}\n\n');
+
+    sseClients.add(res);
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+        sseClients.delete(res);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+    });
+  });
+
+  let watcher: fs.FSWatcher | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingChangedPath = '';
+
+  const broadcastChange = (changedPath: string) => {
+    const payload = JSON.stringify({ changedPath, ts: Date.now() });
+    for (const client of sseClients) {
+      try {
+        client.write(`event: wiki-changed\ndata: ${payload}\n\n`);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  };
+
+  const startWatcher = () => {
+    watcher?.close();
+    watcher = null;
+    try {
+      watcher = fs.watch(currentWikiDir, { recursive: true }, (_eventType, filename) => {
+        const rel = String(filename || '').replace(/\\/g, '/');
+        if (!rel || rel === '.git' || rel.startsWith('.git/') || rel.includes('/.git/')) {
+          return;
+        }
+        pendingChangedPath = rel;
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          broadcastChange(pendingChangedPath);
+        }, 300);
+      });
+    } catch {
+      // Graceful fallback if OS does not support recursive fs.watch
+    }
+  };
+
+  // Native OS folder picker (Windows PowerShell / macOS osascript / Linux zenity)
+  app.post('/api/settings/pick-folder', async (_req, res) => {
+    try {
+      const result = await pickDirectoryNative(currentWikiDir);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Hot-swap wiki directory, optionally migrate existing notes, and re-sync /wiki skills
+  app.post('/api/settings/wiki-dir', async (req, res) => {
+    const {
+      wikiDir: rawInput,
+      migrateExisting = true,
+      syncSkills = true,
+    } = req.body as {
+      wikiDir?: string;
+      migrateExisting?: boolean;
+      syncSkills?: boolean;
+    };
+
+    if (!rawInput || !rawInput.trim()) {
+      res.status(400).json({ error: '请输入有效的知识库目录路径' });
+      return;
+    }
+
+    try {
+      const targetDir = expandHome(rawInput.trim());
+      const prevDir = currentWikiDir;
+
+      const sameDir =
+        process.platform === 'win32'
+          ? targetDir.toLowerCase() === prevDir.toLowerCase()
+          : targetDir === prevDir;
+
+      if (sameDir) {
+        const syncedSkills = syncSkills ? installWikiSkill(targetDir) : [];
+        res.json({
+          wikiDir: targetDir,
+          migrated: false,
+          syncedSkills,
+          tree: wiki.getTree(),
+          stats: wiki.getStats(),
+          slugMap: wiki.getSlugMap(),
+        });
+        return;
+      }
+
+      const normPrev = process.platform === 'win32' ? prevDir.toLowerCase() : prevDir;
+      const normTarget = process.platform === 'win32' ? targetDir.toLowerCase() : targetDir;
+      if (migrateExisting && normTarget.startsWith(normPrev + path.sep)) {
+        res.status(400).json({ error: '启用迁移时，新目录不能位于当前目录内部（会造成循环复制）' });
+        return;
+      }
+
+      fs.mkdirSync(targetDir, { recursive: true });
+
+      let migrated = false;
+      if (migrateExisting && fs.existsSync(prevDir)) {
+        for (const item of ['_index.md', 'topics', 'assets']) {
+          const src = path.join(prevDir, item);
+          const dst = path.join(targetDir, item);
+          if (fs.existsSync(src)) {
+            fs.cpSync(src, dst, { recursive: true, force: false });
+            migrated = true;
+          }
+        }
+      }
+
+      const nextWiki = new WikiService(targetDir);
+      await nextWiki.ensureInitialized(!migrated);
+      if (migrated) {
+        await nextWiki.git.commitAll(`wiki: 从 ${prevDir} 迁移现有知识库`);
+      }
+
+      saveConfig({ wikiDir: targetDir, port: options.port });
+      const syncedSkills = syncSkills ? installWikiSkill(targetDir) : [];
+
+      currentWikiDir = targetDir;
+      wiki = nextWiki;
+      startWatcher();
+      broadcastChange('__wiki_dir_changed__');
+
+      res.json({
+        wikiDir: targetDir,
+        migrated,
+        syncedSkills,
+        tree: wiki.getTree(),
+        stats: wiki.getStats(),
+        slugMap: wiki.getSlugMap(),
+      });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Upload pasted image or save/overwrite .excalidraw.svg asset
+  app.post('/api/assets', async (req, res) => {
+    const { topicSlug, filename, data, textContent, overwritePath } = req.body as {
+      topicSlug?: string;
+      filename?: string;
+      data?: string;
+      textContent?: string;
+      overwritePath?: string;
+    };
+    if (!data && typeof textContent !== 'string') {
+      res.status(400).json({ error: 'Missing image or SVG payload' });
+      return;
+    }
+    try {
+      const saved = await wiki.saveAsset(topicSlug || 'misc', filename || 'paste.png', data, {
+        textContent,
+        overwritePath,
+      });
+      res.json(saved);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Git commit history
+  app.get('/api/git/history', async (req, res) => {
+    const filePath = req.query.path ? String(req.query.path) : undefined;
+    const limit = req.query.limit ? Math.min(100, Number(req.query.limit) || 25) : 25;
+    try {
+      const safeFile = filePath ? wiki.normalizeRelPath(filePath) : undefined;
+      const commits = await wiki.git.getHistory(safeFile, limit);
+      res.json({ commits });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Git commit diff
+  app.get('/api/git/diff', async (req, res) => {
+    const hash = String(req.query.hash || '');
+    const filePath = req.query.path ? String(req.query.path) : undefined;
+    if (!hash) {
+      res.status(400).json({ error: 'Missing hash parameter' });
+      return;
+    }
+    try {
+      const safeFile = filePath ? wiki.normalizeRelPath(filePath) : undefined;
+      const diff = await wiki.git.getCommitDiff(hash, safeFile);
+      res.json({ hash, diff });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Git restore file from commit
+  app.post('/api/git/restore', async (req, res) => {
+    const { hash, path: filePath } = req.body as { hash?: string; path?: string };
+    if (!hash || !filePath) {
+      res.status(400).json({ error: 'Missing hash or path' });
+      return;
+    }
+    try {
+      const safeFile = wiki.normalizeRelPath(filePath);
+      await wiki.git.restoreFileFromCommit(hash, safeFile);
+      const doc = wiki.readDocument(safeFile);
+      res.json({ ok: true, doc });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  // Serve local wiki assets dynamically from whichever wikiDir is currently active
+  app.use('/wiki-assets', (req, res, next) => {
+    express.static(currentWikiDir, { fallthrough: true })(req, res, next);
+  });
+
+  // Serve built frontend when available (dist/web relative to dist/server or src/server)
+  const webDistCandidates = [
+    path.resolve(__dirname, '../web'),
+    path.resolve(__dirname, '../../dist/web'),
+  ];
+  const webDist = webDistCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+
+  if (webDist) {
+    app.use(
+      express.static(webDist, {
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-store');
+          }
+        },
+      }),
+    );
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api') || req.path.startsWith('/wiki-assets')) {
+        next();
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.sendFile(path.join(webDist, 'index.html'));
+    });
+  } else {
+    app.get('/', (_req, res) => {
+      res.send(
+        'MDTool API server is running. Run `npm run build` or use Vite dev server on http://localhost:5173.',
+      );
+    });
+  }
+
+  return new Promise<{ server: ReturnType<typeof app.listen>; url: string }>((resolve, reject) => {
+    const host = options.host || '127.0.0.1';
+    const server = app.listen(options.port, host, () => {
+      startWatcher();
+      resolve({
+        server,
+        url: `http://${host}:${options.port}`,
+      });
+    });
+    server.on('close', () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      watcher?.close();
+      for (const client of sseClients) {
+        try {
+          client.end();
+        } catch {
+          // ignore
+        }
+      }
+      sseClients.clear();
+    });
+    server.on('error', reject);
+  });
+}

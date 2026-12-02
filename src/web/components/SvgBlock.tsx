@@ -1,0 +1,180 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Download, Maximize2, Pencil, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
+
+interface SvgBlockProps {
+  code: string;
+  onEdit?: () => void;
+  compact?: boolean;
+}
+
+/**
+ * Strip unsafe script/event handler content while keeping pure vector SVG elements intact.
+ */
+export function sanitizeSvgCode(raw: string): string {
+  return raw
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '')
+    .trim();
+}
+
+function parseSvgWidth(svgStr: string): number {
+  const vb = svgStr.match(/viewBox=["']\s*[\d.-]+\s+[\d.-]+\s+([\d.]+)\s+[\d.]+\s*["']/i);
+  if (vb) {
+    const w = parseFloat(vb[1]);
+    if (Number.isFinite(w) && w > 0) return w;
+  }
+  const wAttr = svgStr.match(/\bwidth=["']([\d.]+)(?:px)?["']/i);
+  if (wAttr) {
+    const w = parseFloat(wAttr[1]);
+    if (Number.isFinite(w) && w > 0) return w;
+  }
+  return 820;
+}
+
+export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = false }) => {
+  const [copied, setCopied] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
+
+  const safeSvg = useMemo(() => sanitizeSvgCode(code), [code]);
+  const isValidSvg = useMemo(() => /<svg[\s>]/i.test(safeSvg) && /<\/svg>/i.test(safeSvg), [safeSvg]);
+  const naturalWidth = useMemo(() => parseSvgWidth(safeSvg), [safeSvg]);
+
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomOpen(false);
+      if (e.key === '+' || e.key === '=') setZoomScale((s) => Math.min(3, +(s + 0.2).toFixed(2)));
+      if (e.key === '-') setZoomScale((s) => Math.max(0.4, +(s - 0.2).toFixed(2)));
+      if (e.key === '0') setZoomScale(1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomOpen]);
+
+  const handleCopy = async () => {
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const handleDownload = () => {
+    const blob = new Blob([safeSvg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `architecture-${Date.now().toString(36)}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  return (
+    <>
+      <div className="mermaid-card">
+        {!compact && (
+          <div className="mermaid-toolbar">
+            <span className="mermaid-toolbar-title">矢量架构图 (SVG)</span>
+            <div className="mermaid-toolbar-actions">
+              {onEdit && (
+                <button className="btn btn-sm" onClick={onEdit} title="在线修改 SVG 源码并实时预览">
+                  <Pencil size={12} />
+                  <span>编辑 SVG</span>
+                </button>
+              )}
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setZoomScale(1);
+                  setZoomOpen(true);
+                }}
+                disabled={!isValidSvg}
+                title="全屏放大查看"
+              >
+                <Maximize2 size={13} />
+              </button>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={handleDownload}
+                disabled={!isValidSvg}
+                title="下载原生 SVG 文件"
+              >
+                <Download size={13} />
+              </button>
+              <button
+                className="btn btn-sm btn-ghost"
+                onClick={handleCopy}
+                title={copied ? '已复制 SVG 源码' : '复制 SVG 源码'}
+              >
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!isValidSvg ? (
+          <div className="mermaid-error">SVG 代码不完整（缺少 &lt;svg&gt;...&lt;/svg&gt; 标签）</div>
+        ) : (
+          <div
+            className="mermaid-canvas svg-native-canvas"
+            onClick={() => {
+              if (!compact) {
+                setZoomScale(1);
+                setZoomOpen(true);
+              }
+            }}
+            title={!compact ? '点击放大查看' : undefined}
+          >
+            <div
+              className="svg-native-inner"
+              dangerouslySetInnerHTML={{ __html: safeSvg }}
+            />
+          </div>
+        )}
+      </div>
+
+      {zoomOpen && (
+        <div className="modal-backdrop" onClick={() => setZoomOpen(false)}>
+          <div className="modal-box mermaid-zoom-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <span>SVG 矢量架构图高清预览（{Math.round(zoomScale * 100)}%）</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setZoomScale((s) => Math.max(0.4, +(s - 0.2).toFixed(2)))}
+                >
+                  <ZoomOut size={14} />
+                </button>
+                <button className="btn btn-sm" onClick={() => setZoomScale(1)}>
+                  <RotateCcw size={13} />
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setZoomScale((s) => Math.min(3, +(s + 0.2).toFixed(2)))}
+                >
+                  <ZoomIn size={14} />
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setZoomOpen(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="mermaid-zoom-stage">
+              <div
+                style={{
+                  transform: `scale(${zoomScale})`,
+                  transformOrigin: 'top left',
+                  width: `${naturalWidth}px`,
+                  display: 'inline-block',
+                }}
+                dangerouslySetInnerHTML={{ __html: safeSvg }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
