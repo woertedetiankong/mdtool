@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   Maximize2,
+  Minimize2,
   PenTool,
   Pencil,
   RotateCcw,
@@ -128,6 +129,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
   const [copied, setCopied] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
+  const [zoomMaximized, setZoomMaximized] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,9 +276,12 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
 
       {zoomOpen && (
         <div className="modal-backdrop" onClick={() => setZoomOpen(false)}>
-          <div className="modal-box mermaid-zoom-modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className={`modal-box mermaid-zoom-modal ${zoomMaximized ? 'is-maximized' : ''}`}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
-              <span>Mermaid 图表高清预览（{Math.round(zoomScale * 100)}%）</span>
+              <span>Mermaid 图表高清预览（{Math.round(zoomScale * 100)}% · 右下角可拖拽调大小）</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <button
                   className="btn btn-sm"
@@ -299,18 +304,38 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
                 >
                   <ZoomIn size={14} />
                 </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setZoomMaximized((v) => !v)}
+                  title={zoomMaximized ? '退出全屏' : '铺满窗口'}
+                >
+                  {zoomMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => setZoomOpen(false)}>
                   <X size={16} />
                 </button>
               </div>
             </div>
-            <div className="mermaid-zoom-stage">
+            <div
+              className="mermaid-zoom-stage"
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  setZoomScale((s) =>
+                    e.deltaY < 0
+                      ? Math.min(3, +(s + 0.15).toFixed(2))
+                      : Math.max(0.4, +(s - 0.15).toFixed(2)),
+                  );
+                }
+              }}
+            >
               <div
                 style={{
-                  transform: `scale(${zoomScale})`,
-                  transformOrigin: 'top left',
-                  width: naturalWidth > 0 ? `${naturalWidth}px` : '100%',
-                  display: 'inline-block',
+                  width:
+                    naturalWidth > 0
+                      ? `${Math.round(naturalWidth * zoomScale)}px`
+                      : `${Math.round(zoomScale * 100)}%`,
+                  margin: '0 auto',
                 }}
                 dangerouslySetInnerHTML={{ __html: svg }}
               />

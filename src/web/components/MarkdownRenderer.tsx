@@ -14,9 +14,14 @@ import {
   Link2,
   Maximize2,
   MessageSquareWarning,
+  Minimize2,
   PenTool,
+  RotateCcw,
   Sparkles,
   Tag,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { resolveWikiRelativePath } from '../api';
 import type { BacklinkItem } from '../types';
@@ -37,6 +42,7 @@ interface MarkdownRendererProps {
   onOpenMermaidWhiteboard?: (blockIndex: number, code: string) => void;
   onEditSvg?: (blockIndex: number, code: string) => void;
   onEditExcalidrawAsset?: (assetRelPath: string, assetUrl: string) => void;
+  onRestoreMermaidFromWhiteboard?: (rawImageSrc: string, originalMermaid: string) => void;
 }
 
 const ALERT_CONFIG = {
@@ -88,8 +94,37 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   onOpenMermaidWhiteboard,
   onEditSvg,
   onEditExcalidrawAsset,
+  onRestoreMermaidFromWhiteboard,
 }) => {
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState<number>(1);
+  const [lightboxFit, setLightboxFit] = useState<boolean>(false);
+  const [lightboxMaximized, setLightboxMaximized] = useState<boolean>(false);
+  const [lightboxNaturalWidth, setLightboxNaturalWidth] = useState<number>(0);
+
+  const openLightbox = (src: string) => {
+    setLightboxSrc(src);
+    setLightboxZoom(1);
+    setLightboxFit(false);
+    setLightboxMaximized(false);
+    setLightboxNaturalWidth(0);
+  };
+
+  // Map excalidraw image raw src -> embedded original Mermaid source for 1-click restore
+  const originMermaidMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    const regex =
+      /!\[[^\]]*\]\(([^)]+\.excalidraw\.svg(?:\?[^)]*)?)\)\s*\r?\n<!--\s*mdtool-origin-mermaid:([A-Za-z0-9+/=]+)\s*-->/gi;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(content)) !== null) {
+      try {
+        map[m[1]] = fromBase64Utf8(m[2]);
+      } catch {
+        // ignore invalid base64
+      }
+    }
+    return map;
+  }, [content]);
 
   const { frontmatter, processedBody } = useMemo(() => {
     const parsed = parseFrontmatterClient(content);
@@ -281,12 +316,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                 const displayUrl = assetVersion
                   ? `${resolvedSrc}${resolvedSrc.includes('?') ? '&' : '?'}v=${assetVersion}`
                   : resolvedSrc;
+                const originMermaid = originMermaidMap[rawSrc];
 
                 return (
                   <div className="mermaid-card">
                     <div className="mermaid-toolbar">
                       <span className="mermaid-toolbar-title">
-                        Excalidraw 手绘白板图{alt ? ` · ${alt}` : '（可二次拖拽编辑）'}
+                        Excalidraw 白板图{alt && alt !== 'Excalidraw 白板图' ? ` · ${alt}` : ''}
                       </span>
                       <div className="mermaid-toolbar-actions">
                         {onEditExcalidrawAsset && (
@@ -299,10 +335,22 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                             <span>白板继续编辑</span>
                           </button>
                         )}
+                        {originMermaid && onRestoreMermaidFromWhiteboard && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() =>
+                              onRestoreMermaidFromWhiteboard(rawSrc, originMermaid)
+                            }
+                            title="一键还原为转换前的原始 Mermaid 流程图"
+                          >
+                            <RotateCcw size={12} />
+                            <span>还原 Mermaid</span>
+                          </button>
+                        )}
                         <button
                           className="btn btn-sm btn-ghost"
-                          onClick={() => setLightboxSrc(displayUrl)}
-                          title="放大查看"
+                          onClick={() => openLightbox(displayUrl)}
+                          title="高清放大预览（支持自由缩放与滚动）"
                         >
                           <Maximize2 size={13} />
                         </button>
@@ -318,13 +366,19 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                     </div>
                     <div
                       className="mermaid-canvas svg-native-canvas"
-                      onClick={() => setLightboxSrc(displayUrl)}
-                      title="点击放大查看"
+                      onClick={() => openLightbox(displayUrl)}
+                      title="点击打开高清缩放预览"
                     >
                       <img
                         src={displayUrl}
                         alt={alt || 'Excalidraw 白板图'}
-                        style={{ margin: 0, border: 'none', maxHeight: 540 }}
+                        style={{
+                          margin: 0,
+                          border: 'none',
+                          width: 'auto',
+                          maxWidth: '100%',
+                          maxHeight: 760,
+                        }}
                       />
                     </div>
                   </div>
@@ -335,7 +389,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
                 <img
                   src={resolvedSrc}
                   alt={alt || ''}
-                  onClick={() => setLightboxSrc(resolvedSrc)}
+                  onClick={() => openLightbox(resolvedSrc)}
                   {...props}
                 />
               );
@@ -468,17 +522,136 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
       {lightboxSrc && (
         <div className="modal-backdrop" onClick={() => setLightboxSrc(null)}>
-          <img
-            src={lightboxSrc}
-            alt="预览"
-            className="lightbox-img"
+          <div
+            className={`modal-box mermaid-zoom-modal ${lightboxMaximized ? 'is-maximized' : ''}`}
             onClick={(e) => e.stopPropagation()}
-          />
+          >
+            <div className="modal-header">
+              <span>
+                图片高清预览（{lightboxFit ? '适应窗口' : `${Math.round(lightboxZoom * 100)}% 原大`} · 右下角可拖拽调大小）
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setLightboxFit(false);
+                    setLightboxZoom((z) => Math.max(0.4, +(z - 0.25).toFixed(2)));
+                  }}
+                  title="缩小"
+                >
+                  <ZoomOut size={14} />
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setLightboxFit(false);
+                    setLightboxZoom(1);
+                  }}
+                  title="100% 原始清晰度"
+                >
+                  100%
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => {
+                    setLightboxFit(false);
+                    setLightboxZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
+                  }}
+                  title="放大"
+                >
+                  <ZoomIn size={14} />
+                </button>
+                <button
+                  className={`btn btn-sm ${lightboxFit ? 'btn-primary' : ''}`}
+                  onClick={() => setLightboxFit((v) => !v)}
+                  title="适应窗口完整预览"
+                >
+                  适应窗口
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setLightboxMaximized((v) => !v)}
+                  title={lightboxMaximized ? '退出全屏' : '铺满窗口'}
+                >
+                  {lightboxMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setLightboxSrc(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div
+              className="mermaid-zoom-stage"
+              style={{
+                display: 'flex',
+                justifyContent: lightboxFit ? 'center' : 'flex-start',
+                alignItems: lightboxFit ? 'center' : 'flex-start',
+                background: '#ffffff',
+              }}
+              onWheel={(e) => {
+                if (e.ctrlKey || e.metaKey) {
+                  e.preventDefault();
+                  setLightboxFit(false);
+                  setLightboxZoom((z) =>
+                    e.deltaY < 0
+                      ? Math.min(3, +(z + 0.15).toFixed(2))
+                      : Math.max(0.4, +(z - 0.15).toFixed(2)),
+                  );
+                }
+              }}
+            >
+              <img
+                src={lightboxSrc}
+                alt="预览"
+                onLoad={(e) => {
+                  setLightboxNaturalWidth(e.currentTarget.naturalWidth || 0);
+                }}
+                style={
+                  lightboxFit
+                    ? {
+                        maxWidth: '100%',
+                        maxHeight: '100%',
+                        objectFit: 'contain',
+                        display: 'block',
+                      }
+                    : {
+                        width:
+                          lightboxNaturalWidth > 0
+                            ? `${Math.round(lightboxNaturalWidth * lightboxZoom)}px`
+                            : `${Math.round(lightboxZoom * 100)}%`,
+                        height: 'auto',
+                        maxWidth: 'none',
+                        maxHeight: 'none',
+                        display: 'block',
+                        margin: '0 auto',
+                      }
+                }
+              />
+            </div>
+          </div>
         </div>
       )}
     </>
   );
 };
+
+function toBase64Utf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  bytes.forEach((b) => {
+    binary += String.fromCharCode(b);
+  });
+  return btoa(binary);
+}
+
+function fromBase64Utf8(b64: string): string {
+  const binary = atob(b64);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
 
 /**
  * Replace the N-th fenced mermaid code block in a markdown document.
@@ -494,6 +667,7 @@ export function replaceMermaidBlock(markdown: string, targetIndex: number, newCo
 
 /**
  * Replace or append after the N-th fenced mermaid code block in a markdown document.
+ * When replacing, stores the original Mermaid source in an invisible HTML comment so users can 1-click restore anytime.
  */
 export function updateMermaidWithWhiteboard(
   markdown: string,
@@ -502,11 +676,31 @@ export function updateMermaidWithWhiteboard(
   replaceBlock: boolean,
 ): string {
   let current = 0;
-  return markdown.replace(/(```mermaid[^\n]*\r?\n[\s\S]*?```)/gi, (full) => {
+  return markdown.replace(/(```mermaid[^\n]*\r?\n([\s\S]*?)```)/gi, (full, _whole, body: string) => {
     const idx = current++;
     if (idx !== targetIndex) return full;
-    return replaceBlock ? imageMarkdown : `${full}\n\n${imageMarkdown}`;
+    if (!replaceBlock) {
+      return `${full}\n\n${imageMarkdown}`;
+    }
+    const encoded = toBase64Utf8(body.trim());
+    return `${imageMarkdown}\n<!-- mdtool-origin-mermaid:${encoded} -->`;
   });
+}
+
+/**
+ * Restore the original Mermaid code block from a whiteboard image + hidden origin comment.
+ */
+export function restoreMermaidFromWhiteboard(
+  markdown: string,
+  rawImageSrc: string,
+  originalMermaid: string,
+): string {
+  const escapedSrc = rawImageSrc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(
+    `!\\[[^\\]]*\\]\\(${escapedSrc}\\)\\s*\\r?\\n<!--\\s*mdtool-origin-mermaid:[A-Za-z0-9+/=]+\\s*-->`,
+    'i',
+  );
+  return markdown.replace(pattern, `\`\`\`mermaid\n${originalMermaid.trim()}\n\`\`\``);
 }
 
 /**

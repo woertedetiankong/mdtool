@@ -19,6 +19,7 @@ import {
   MarkdownRenderer,
   replaceMermaidBlock,
   replaceSvgBlock,
+  restoreMermaidFromWhiteboard,
   updateMermaidWithWhiteboard,
 } from './components/MarkdownRenderer';
 import { MermaidEditorModal } from './components/MermaidEditorModal';
@@ -307,6 +308,29 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleRestoreMermaid = async (rawImageSrc: string, originalMermaid: string) => {
+    if (!doc) return;
+    if (!window.confirm('确定将这张白板图一键还原为原始 Mermaid 流程图吗？（Git 历史仍保留白板版本，随时可切回）')) {
+      return;
+    }
+    const nextContent = restoreMermaidFromWhiteboard(doc.content, rawImageSrc, originalMermaid);
+    setSaving(true);
+    lastSelfWriteRef.current = Date.now();
+    try {
+      const res = await api.saveDocument(
+        doc.path,
+        nextContent,
+        `wiki: 将 ${doc.title} 中的白板图还原为 Mermaid 流程图`,
+      );
+      setDoc(res.doc);
+      notify(res.hash ? `已还原为 Mermaid 流程图并提交 Git (${res.hash})` : '已还原为 Mermaid 流程图');
+    } catch (err) {
+      notify(`还原失败：${(err as Error).message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleCopyMarkdown = async () => {
     if (!doc) return;
     const cleanBody = parseFrontmatterClient(doc.content).body.trim();
@@ -519,6 +543,9 @@ source: 手动创建
                   onEditSvg={(index, code) => setSvgEdit({ index, code })}
                   onEditExcalidrawAsset={(assetRelPath, assetUrl) =>
                     setWhiteboard({ mode: 'edit-svg', assetRelPath, assetUrl })
+                  }
+                  onRestoreMermaidFromWhiteboard={(rawSrc, originMermaid) =>
+                    void handleRestoreMermaid(rawSrc, originMermaid)
                   }
                 />
               </div>

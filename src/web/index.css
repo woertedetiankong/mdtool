@@ -604,10 +604,23 @@ textarea {
   display: block;
 }
 
-.mermaid-zoom-modal {
-  max-width: 92vw;
-  width: 92vw;
+.modal-box.mermaid-zoom-modal {
+  width: min(1180px, 92vw);
   height: 86vh;
+  min-width: 480px;
+  min-height: 340px;
+  max-width: 98vw;
+  max-height: 96vh;
+  resize: both;
+  overflow: hidden;
+}
+
+.modal-box.mermaid-zoom-modal.is-maximized {
+  width: 98vw !important;
+  height: 96vh !important;
+  max-width: 98vw !important;
+  max-height: 96vh !important;
+  resize: none;
 }
 
 .mermaid-zoom-stage {

@@ -190,7 +190,7 @@ const ExcalidrawModal: React.FC<ExcalidrawModalProps> = ({
                   checked={replaceMermaid}
                   onChange={(e) => setReplaceMermaid(e.target.checked)}
                 />
-                <span>替换原 Mermaid 块</span>
+                <span>替换原 Mermaid 块（可随时一键还原）</span>
               </label>
             )}
             <button
