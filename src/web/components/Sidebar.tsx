@@ -8,21 +8,24 @@ import {
   Folder,
   FolderCog,
   FolderOpen,
+  MoonStar,
   Plus,
   RefreshCw,
   Search,
 } from 'lucide-react';
-import type { TreeNode, WikiStats } from '../types';
+import type { DreamStatus, TreeNode, WikiStats } from '../types';
 
 interface SidebarProps {
   tree: TreeNode[];
   stats: WikiStats | null;
+  dreamStatus: DreamStatus | null;
   activePath: string;
   onSelect: (path: string) => void;
   onOpenSearch: () => void;
   onNewDoc: () => void;
   onRefresh: () => void;
   onOpenDirSettings: () => void;
+  onOpenDream: () => void;
 }
 
 function collectConflictNodes(nodes: TreeNode[]): TreeNode[] {
@@ -37,12 +40,14 @@ function collectConflictNodes(nodes: TreeNode[]): TreeNode[] {
 export const Sidebar: React.FC<SidebarProps> = ({
   tree,
   stats,
+  dreamStatus,
   activePath,
   onSelect,
   onOpenSearch,
   onNewDoc,
   onRefresh,
   onOpenDirSettings,
+  onOpenDream,
 }) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [onlyConflicts, setOnlyConflicts] = useState(false);
@@ -158,6 +163,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : (
           tree.map((node) => renderNode(node, 0))
         )}
+      </div>
+
+      <div className="sidebar-dream-wrap">
+        <button
+          type="button"
+          className={`sidebar-dream-btn ${dreamStatus?.shouldRemind ? 'dream-remind' : ''}`}
+          onClick={onOpenDream}
+          title="打开「做梦整理」：合并重复词条、补全内链与跨文档冲突检查"
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <MoonStar size={14} />
+            <span>做梦整理</span>
+          </span>
+          <span className="dream-pill">
+            {dreamStatus?.shouldRemind && dreamStatus.remindReason
+              ? dreamStatus.remindReason
+              : dreamStatus && dreamStatus.commitsSinceDream > 0
+                ? `+${dreamStatus.commitsSinceDream} 次变动`
+                : '已整理'}
+          </span>
+        </button>
       </div>
 
       {stats && (

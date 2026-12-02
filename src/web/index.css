@@ -1265,3 +1265,129 @@ textarea {
   margin-top: 3px;
   accent-color: var(--accent);
 }
+
+/* V2.0 Dream / Organize Widget & Modal */
+.sidebar-dream-wrap {
+  padding: 8px 12px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-dream-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.sidebar-dream-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sidebar-dream-btn.dream-remind {
+  border-color: #a78bfa;
+  background: rgba(139, 92, 246, 0.08);
+  color: #6d28d9;
+}
+
+[data-theme='dark'] .sidebar-dream-btn.dream-remind {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.dream-pill {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 135px;
+}
+
+.sidebar-dream-btn.dream-remind .dream-pill {
+  background: rgba(139, 92, 246, 0.16);
+  color: inherit;
+}
+
+.dream-banner {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border);
+}
+
+.dream-config-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+}
+
+.dream-label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+  font-weight: 500;
+}
+
+.dream-summary-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--success-soft);
+  border: 1px solid rgba(22, 163, 74, 0.25);
+}
+
+.dream-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.dream-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+
+.dream-item-row input[type='checkbox'] {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+@keyframes mdtool-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: mdtool-spin 0.9s linear infinite;
+}

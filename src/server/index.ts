@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expandHome, saveConfig } from './config.js';
+import {
+  applyDreamProposal,
+  getDreamStatus,
+  runDreamPreview,
+  saveDreamApiSettings,
+} from './dreamService.js';
 import { pickDirectoryNative } from './folderPicker.js';
 import { installWikiSkill } from './skillService.js';
 import { WikiService } from './wikiService.js';
@@ -163,6 +169,78 @@ export async function createServer(options: ServerOptions) {
       // Graceful fallback if OS does not support recursive fs.watch
     }
   };
+
+  // Dream (Organizer) status, API config, preview, and safe apply
+  app.get('/api/dream/status', async (_req, res) => {
+    try {
+      const status = await getDreamStatus(wiki);
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/dream/config', async (req, res) => {
+    const { provider, baseUrl, apiKey, model } = req.body as {
+      provider?: 'openai' | 'anthropic';
+      baseUrl?: string;
+      apiKey?: string;
+      model?: string;
+    };
+    try {
+      saveDreamApiSettings({ provider, baseUrl, apiKey, model });
+      const status = await getDreamStatus(wiki);
+      res.json(status);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/dream/preview', async (req, res) => {
+    const { provider, baseUrl, apiKey, model } = (req.body || {}) as {
+      provider?: 'openai' | 'anthropic';
+      baseUrl?: string;
+      apiKey?: string;
+      model?: string;
+    };
+    try {
+      if (provider || baseUrl || model || apiKey) {
+        saveDreamApiSettings({ provider, baseUrl, apiKey, model });
+      }
+      const proposal = await runDreamPreview(wiki, { provider, baseUrl, apiKey, model });
+      res.json(proposal);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/dream/apply', async (req, res) => {
+    const { merges, updates, newIndexContent, summary } = req.body as {
+      merges?: any[];
+      updates?: any[];
+      newIndexContent?: string;
+      summary?: string;
+    };
+    try {
+      const applied = await applyDreamProposal(wiki, {
+        merges: Array.isArray(merges) ? merges : [],
+        updates: Array.isArray(updates) ? updates : [],
+        newIndexContent,
+        summary,
+      });
+      broadcastChange('__dream_applied__');
+      const dreamStatus = await getDreamStatus(wiki);
+      res.json({
+        ...applied,
+        dreamStatus,
+        tree: wiki.getTree(),
+        stats: wiki.getStats(),
+        slugMap: wiki.getSlugMap(),
+      });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
 
   // Native OS folder picker (Windows PowerShell / macOS osascript / Linux zenity)
   app.post('/api/settings/pick-folder', async (_req, res) => {

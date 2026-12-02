@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, relativePathToAsset } from './api';
+import { DreamModal } from './components/DreamModal';
 import { GitHistoryDrawer } from './components/GitHistoryDrawer';
 import { MarkdownEditor } from './components/MarkdownEditor';
 import {
@@ -25,7 +26,7 @@ import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { SvgEditorModal } from './components/SvgEditorModal';
 import { WikiDirModal } from './components/WikiDirModal';
-import type { TreeNode, WikiDocument, WikiStats } from './types';
+import type { DreamStatus, TreeNode, WikiDocument, WikiStats } from './types';
 import { exportMarkdownToDocx } from './utils/exportDocx';
 import { extractTocHeadings, parseFrontmatterClient } from './utils/markdownMeta';
 
@@ -54,6 +55,7 @@ export const App: React.FC = () => {
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [slugMap, setSlugMap] = useState<Record<string, string>>({});
   const [stats, setStats] = useState<WikiStats | null>(null);
+  const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null);
   const [activePath, setActivePath] = useState<string>('');
   const [doc, setDoc] = useState<WikiDocument | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
@@ -66,6 +68,7 @@ export const App: React.FC = () => {
   const [searchInitialTag, setSearchInitialTag] = useState<string | undefined>(undefined);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dirSettingsOpen, setDirSettingsOpen] = useState(false);
+  const [dreamOpen, setDreamOpen] = useState(false);
   const [newDocOpen, setNewDocOpen] = useState(false);
   const [newDocPath, setNewDocPath] = useState('topics/');
   const [newDocTitle, setNewDocTitle] = useState('');
@@ -105,6 +108,15 @@ export const App: React.FC = () => {
     localStorage.setItem('mdtool-theme', theme);
   }, [theme]);
 
+  const loadDreamStatus = useCallback(async () => {
+    try {
+      const ds = await api.getDreamStatus();
+      setDreamStatus(ds);
+    } catch {
+      // ignore optional dream status error
+    }
+  }, []);
+
   const loadTree = useCallback(async (keepPath?: string) => {
     const res = await api.getTree();
     setTree(res.tree);
@@ -115,7 +127,8 @@ export const App: React.FC = () => {
       if (target) return target;
       return findFirstDoc(res.tree) || '_index.md';
     });
-  }, []);
+    void loadDreamStatus();
+  }, [loadDreamStatus]);
 
   const loadDoc = useCallback(async (filePath: string) => {
     if (!filePath) return;
@@ -384,6 +397,7 @@ source: 手动创建
       <Sidebar
         tree={tree}
         stats={stats}
+        dreamStatus={dreamStatus}
         activePath={activePath}
         onSelect={(p) => setActivePath(p)}
         onOpenSearch={() => {
@@ -397,6 +411,10 @@ source: 手动创建
           notify('已刷新本地知识库');
         }}
         onOpenDirSettings={() => setDirSettingsOpen(true)}
+        onOpenDream={() => {
+          void loadDreamStatus();
+          setDreamOpen(true);
+        }}
       />
 
       <div className="main-area">
@@ -671,6 +689,30 @@ source: 手动创建
             );
           }}
           onClose={() => setDirSettingsOpen(false)}
+        />
+      )}
+
+      {dreamOpen && dreamStatus && (
+        <DreamModal
+          status={dreamStatus}
+          onStatusUpdated={(next) => setDreamStatus(next)}
+          onApplied={(res) => {
+            lastSelfWriteRef.current = Date.now();
+            setTree(res.tree);
+            setStats(res.stats);
+            setSlugMap(res.slugMap || {});
+            setDreamStatus(res.dreamStatus);
+            if (activePath) {
+              void loadDoc(activePath);
+            }
+            notify(
+              res.commitHash
+                ? `做梦整理完成并已提交 Git (${res.commitHash})`
+                : '做梦整理已完成',
+            );
+          }}
+          onNotify={notify}
+          onClose={() => setDreamOpen(false)}
         />
       )}
 

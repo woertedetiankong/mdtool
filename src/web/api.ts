@@ -1,4 +1,8 @@
 import type {
+  DreamMergeItem,
+  DreamProposal,
+  DreamStatus,
+  DreamUpdateItem,
   GitCommitSummary,
   SearchResult,
   TreeNode,
@@ -122,6 +126,58 @@ export const api = {
     slugMap: Record<string, string>;
   }> {
     return request('/api/settings/wiki-dir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  },
+
+  getDreamStatus(): Promise<DreamStatus> {
+    return request('/api/dream/status');
+  },
+
+  saveDreamConfig(params: {
+    provider?: 'openai' | 'anthropic';
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+  }): Promise<DreamStatus> {
+    return request('/api/dream/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  },
+
+  previewDream(params: {
+    provider?: 'openai' | 'anthropic';
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+  }): Promise<DreamProposal> {
+    return request('/api/dream/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  },
+
+  applyDream(params: {
+    merges: DreamMergeItem[];
+    updates: DreamUpdateItem[];
+    newIndexContent?: string;
+    summary?: string;
+  }): Promise<{
+    appliedMerges: number;
+    appliedUpdates: number;
+    updatedIndex: boolean;
+    commitHash?: string;
+    dreamStatus: DreamStatus;
+    tree: TreeNode[];
+    stats: WikiStats;
+    slugMap: Record<string, string>;
+  }> {
+    return request('/api/dream/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),

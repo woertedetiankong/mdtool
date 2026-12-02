@@ -66,3 +66,50 @@ export interface GitCommitSummary {
   author: string;
   filesChanged: string[];
 }
+
+export type DreamProviderType = 'openai' | 'anthropic';
+
+export interface DreamStatus {
+  lastDreamAt: string | null;
+  commitsSinceDream: number;
+  docsAddedSinceDream: number;
+  totalDocs: number;
+  shouldRemind: boolean;
+  remindReason: string | null;
+  apiConfig: {
+    provider: DreamProviderType;
+    baseUrl: string;
+    model: string;
+    hasApiKey: boolean;
+    maskedApiKey: string;
+  };
+}
+
+export interface DreamMergeItem {
+  keepPath: string;
+  mergePaths: string[];
+  reason: string;
+  mergedContent: string;
+}
+
+export interface DreamUpdateItem {
+  path: string;
+  reason: string;
+  updatedContent: string;
+}
+
+export interface DreamConflictItem {
+  paths: string[];
+  description: string;
+}
+
+export interface DreamProposal {
+  summary: string;
+  merges: DreamMergeItem[];
+  updates: DreamUpdateItem[];
+  conflictsFound: DreamConflictItem[];
+  newIndexContent?: string;
+  changes: string[];
+  modelUsed: string;
+  docsScanned: number;
+}
