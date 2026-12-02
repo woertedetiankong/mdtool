@@ -29,37 +29,21 @@ When the user invokes `/wiki`, `/wiki <focus>`, or asks to save key takeaways fr
    - **Prefer merging**: If a closely related entry already exists, read the full existing file first, then perform **targeted incremental edits**. Never create duplicate fragmented files, and never overwrite valid user-edited content without reason.
    - **Create only when needed**: If it is genuinely a new topic, create a short semantic filename under `{{WIKI_DIR}}/topics/` (e.g., `topics/backend/kafka-rebalance.md`; at most two directory levels deep; slugs use lowercase letters, digits, and hyphens only).
 
-### Step 2: Standard Frontmatter + High-Signal Practical Structure
-Every note under `topics/` **must begin with YAML frontmatter** (`name` must match the filename stem, and `description` states in one sentence what it covers and when to consult it):
-
-```markdown
----
-name: <slug-matching-filename>
-description: <One sentence describing what technical problem this note covers and when to consult it>
-tags: [tag1, tag2]
-updated: YYYY-MM-DD
-source: <Antigravity | Claude Code | Codex>
----
-
-# <Clear, Specific Technical Topic Title>
-
-## TL;DR
-Summarize the core conclusion or solution in 1–3 plain sentences for 3-second recall.
-
-## Trigger & Symptoms
-Preserve raw error keywords, reproduction conditions, or typical symptoms so full-text search hits reliably.
-
-## Root Cause & Architecture
-Explain only genuinely counterintuitive or easily confused mechanisms. Choose between two diagram formats depending on the scenario (the MDTool frontend renders both natively, and both embed as pure vector SVG on Word export):
-- **Core system architecture / layered component diagrams (prefer native ` ```svg `)**: Visually much cleaner than default flowcharts. Requirements: include an explicit `viewBox="0 0 820 <height>"`, use a light modern card palette (white background + soft blue/green/amber rounded borders `rx="10"`), use only standard SVG `<rect>/<path>/<text>` (**never `<foreignObject>`**, so Word's right-click "Convert to Shape" remains cleanly editable), and leave generous text padding so labels never overflow.
-- **Sequence diagrams / state machines / lightweight flowcharts (use ` ```mermaid `)**: Keep node labels concise; wrap labels containing parentheses or special characters in double quotes, e.g., `A["Redis (Master)"]`; prefer vertical `flowchart TD` to avoid overly wide graphs.
-
-## Solution & Key Code
-Include only minimal reusable or critical diff snippets (never paste hundreds of lines of irrelevant full source code).
-
-## Related Notes & Pitfalls
-- Reference related knowledge using bidirectional wikilink syntax, e.g.: See [[other-topic-slug]].
-```
+### Step 2: Standard Frontmatter + Free-Form, High-Signal Body
+1. **Required YAML frontmatter**: Every note under `topics/` must start with clean YAML frontmatter (`name` matches the filename stem; `description` summarizes in one sentence what the note covers and when to consult it):
+   ```markdown
+   ---
+   name: <slug-matching-filename>
+   description: <One sentence describing what this note covers and when to consult it>
+   tags: [tag1, tag2]
+   updated: YYYY-MM-DD
+   source: <Antigravity | Claude Code | Codex>
+   ---
+   ```
+2. **Do not force a single rigid body template**: Organize headings, structure, and tone freely based on the conversation content and any style the user requests (e.g., conceptual walkthrough, debugging record, architecture comparison, quick command checklist, source-code tour, study Q&A, or plain-language explainer). Keep the signal-to-noise ratio high—skip filler, keep code snippets minimal and focused, and cross-link related notes with `[[slug]]`.
+3. **Diagram conventions (when visuals help)**: MDTool renders both formats natively and preserves them on Word export:
+   - **System architecture / layered component diagrams (prefer native ` ```svg `)**: Include an explicit `viewBox="0 0 820 <height>"`, use a clean modern card palette (white background + soft blue/green/amber rounded borders `rx="10"`), use only standard SVG `<rect>/<path>/<text>` (**never `<foreignObject>`**, so Word's right-click "Convert to Shape" remains editable), and leave comfortable text padding so labels never overflow.
+   - **Sequence diagrams / state machines / lightweight flowcharts (use ` ```mermaid `)**: Keep node labels concise; wrap labels with parentheses or special characters in double quotes, e.g., `A["Redis (Master)"]`; prefer vertical `flowchart TD` to avoid overly wide graphs.
 
 ### Step 3: Dual-Track Conflict Handling (Clearly Distinguish "Confirmed Updates" vs. "Unresolved Conflicts")
 When new findings diverge from an existing note, handle them in one of two ways:
