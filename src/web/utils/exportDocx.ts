@@ -19,7 +19,7 @@ import mermaid from 'mermaid';
 import { resolveWikiRelativePath } from '../api';
 import { getModernMermaidThemeVars } from '../components/MermaidBlock';
 import { sanitizeSvgCode } from '../components/SvgBlock';
-import { parseFrontmatterClient } from './markdownMeta';
+import { parseFrontmatterClient, stripHtmlComments } from './markdownMeta';
 
 const MAX_IMAGE_WIDTH_PX = 560;
 
@@ -713,10 +713,13 @@ export async function exportMarkdownToDocx(
   docPath: string,
 ): Promise<void> {
   const { frontmatter, body } = parseFrontmatterClient(markdown);
-  // Render [[slug]] cleanly in Word as bold reference text
-  const cleanBody = body.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_m, slug: string, label?: string) => {
-    return `**${(label || slug).trim()}**`;
-  });
+  // Strip hidden HTML comments (e.g. mdtool-origin-mermaid) and render [[slug]] cleanly as bold text
+  const cleanBody = stripHtmlComments(body).replace(
+    /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g,
+    (_m, slug: string, label?: string) => {
+      return `**${(label || slug).trim()}**`;
+    },
+  );
 
   const tokens = marked.lexer(cleanBody);
   const children: Array<Paragraph | Table> = [];

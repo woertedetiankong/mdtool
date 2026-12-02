@@ -38,6 +38,28 @@ export function parseFrontmatterClient(markdown: string): {
 }
 
 /**
+ * Strip HTML comments (such as `<!-- mdtool-origin-mermaid:... -->`) outside fenced code blocks
+ * and inline code spans, since ReactMarkdown escapes raw HTML by default instead of hiding comments.
+ */
+export function stripHtmlComments(markdown: string): string {
+  const segments = markdown.split(/(```[\s\S]*?```)/g);
+  return segments
+    .map((seg, idx) => {
+      if (idx % 2 === 1) return seg; // inside fenced code block
+      const inlineParts = seg.split(/(`[^`\n]+`)/g);
+      return inlineParts
+        .map((part, i) => {
+          if (i % 2 === 1) return part; // inside inline code
+          return part
+            .replace(/^[ \t]*<!--[\s\S]*?-->[ \t]*\r?\n?/gm, '')
+            .replace(/<!--[\s\S]*?-->/g, '');
+        })
+        .join('');
+    })
+    .join('');
+}
+
+/**
  * Convert [[slug]] or [[slug|label]] outside fenced code blocks & inline code into standard markdown links
  * using the `wikilink:` scheme so ReactMarkdown renders them as clickable internal links.
  */

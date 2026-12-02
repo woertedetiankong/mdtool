@@ -25,7 +25,11 @@ import {
 } from 'lucide-react';
 import { resolveWikiRelativePath } from '../api';
 import type { BacklinkItem } from '../types';
-import { parseFrontmatterClient, preprocessWikiLinks } from '../utils/markdownMeta';
+import {
+  parseFrontmatterClient,
+  preprocessWikiLinks,
+  stripHtmlComments,
+} from '../utils/markdownMeta';
 import { MermaidBlock } from './MermaidBlock';
 import { SvgBlock } from './SvgBlock';
 
@@ -130,7 +134,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     const parsed = parseFrontmatterClient(content);
     return {
       frontmatter: parsed.frontmatter,
-      processedBody: preprocessWikiLinks(parsed.body),
+      processedBody: preprocessWikiLinks(stripHtmlComments(parsed.body)),
     };
   }, [content]);
 
