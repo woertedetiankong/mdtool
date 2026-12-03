@@ -15,9 +15,8 @@ import {
   WidthType,
 } from 'docx';
 import { marked, type Token, type Tokens } from 'marked';
-import mermaid from 'mermaid';
 import { resolveWikiRelativePath } from '../api';
-import { getModernMermaidThemeVars } from '../components/MermaidBlock';
+import { buildMermaidConfig, loadMermaid, resetMermaidInit } from '../components/MermaidBlock';
 import { sanitizeSvgCode } from '../components/SvgBlock';
 import { parseFrontmatterClient, stripHtmlComments } from './markdownMeta';
 
@@ -166,16 +165,12 @@ function inlineMermaidStylesForWord(rawSvg: string): string {
 
 async function renderMermaidForDocx(code: string): Promise<RenderedDiagram> {
   // Always render modern light theme + htmlLabels: false so Word gets clean vector SVG <text> (convertible to editable shapes!)
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'loose',
-    theme: 'base',
-    look: 'classic',
-    htmlLabels: false,
-    themeVariables: getModernMermaidThemeVars('light'),
-    flowchart: { htmlLabels: false, curve: 'basis', nodeSpacing: 46, rankSpacing: 52, padding: 16 },
-    fontFamily: 'Microsoft YaHei, PingFang SC, Segoe UI, sans-serif',
-  });
+  const mermaid = await loadMermaid();
+  mermaid.initialize(
+    buildMermaidConfig('light', 'Microsoft YaHei, PingFang SC, Segoe UI, sans-serif'),
+  );
+  // The export always uses the light theme; make on-screen diagrams re-apply theirs afterwards
+  resetMermaidInit();
 
   const renderId = `docx-mmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const { svg } = await mermaid.render(renderId, code.trim());
@@ -438,6 +433,67 @@ const ALERT_COLORS: Record<string, { border: string; fill: string; label: string
   CAUTION: { border: 'DC2626', fill: 'FEF2F2', label: '🔥 警示' },
 };
 
+const LIST_BULLETS = ['•', '◦', '▪'];
+
+/**
+ * Render a (possibly nested) markdown list. Each item can hold several blocks: its own text,
+ * further paragraphs, nested lists, code blocks... all of them are kept, indented by depth.
+ */
+async function buildListBlocks(
+  list: Tokens.List,
+  docPath: string,
+  depth: number,
+): Promise<Array<Paragraph | Table>> {
+  const out: Array<Paragraph | Table> = [];
+  const indentLeft = 360 + depth * 360;
+  const start = Number(list.start) || 1;
+
+  for (let i = 0; i < list.items.length; i++) {
+    const item = list.items[i];
+    const marker = item.task
+      ? item.checked
+        ? '☑ '
+        : '☐ '
+      : list.ordered
+        ? `${start + i}. `
+        : `${LIST_BULLETS[depth % LIST_BULLETS.length]} `;
+    let markerPlaced = false;
+
+    const pushTextParagraph = async (inline: Token[] | undefined) => {
+      const runs = await buildInlineRuns(inline, docPath);
+      out.push(
+        new Paragraph({
+          children: markerPlaced
+            ? runs
+            : [
+                new TextRun({ text: marker, bold: list.ordered, font: 'Microsoft YaHei' }),
+                ...runs,
+              ],
+          indent: markerPlaced ? { left: indentLeft } : { left: indentLeft, hanging: 180 },
+          spacing: { after: 80, line: 320 },
+        }),
+      );
+      markerPlaced = true;
+    };
+
+    for (const child of item.tokens ?? []) {
+      if (child.type === 'space') continue;
+      if (child.type === 'text' || child.type === 'paragraph') {
+        const inline = (child as Tokens.Text | Tokens.Paragraph).tokens;
+        await pushTextParagraph(inline && inline.length > 0 ? inline : [child]);
+      } else if (child.type === 'list') {
+        if (!markerPlaced) await pushTextParagraph([]);
+        out.push(...(await buildListBlocks(child as Tokens.List, docPath, depth + 1)));
+      } else {
+        if (!markerPlaced) await pushTextParagraph([]);
+        out.push(...(await buildBlocks([child], docPath)));
+      }
+    }
+    if (!markerPlaced) await pushTextParagraph([]);
+  }
+  return out;
+}
+
 async function buildBlocks(tokens: Token[], docPath: string): Promise<Array<Paragraph | Table>> {
   const blocks: Array<Paragraph | Table> = [];
 
@@ -631,25 +687,7 @@ async function buildBlocks(tokens: Token[], docPath: string): Promise<Array<Para
       }
 
       case 'list': {
-        const t = token as Tokens.List;
-        for (let i = 0; i < t.items.length; i++) {
-          const item = t.items[i];
-          const bulletPrefix = t.ordered ? `${(Number(t.start) || 1) + i}. ` : '• ';
-          const inlineTokens = item.tokens?.[0]?.type === 'text'
-            ? (item.tokens[0] as Tokens.Text).tokens
-            : item.tokens;
-          const runs = await buildInlineRuns(inlineTokens, docPath);
-          blocks.push(
-            new Paragraph({
-              children: [
-                new TextRun({ text: bulletPrefix, bold: t.ordered, font: 'Microsoft YaHei' }),
-                ...runs,
-              ],
-              indent: { left: 360, hanging: 180 },
-              spacing: { after: 80, line: 320 },
-            }),
-          );
-        }
+        blocks.push(...(await buildListBlocks(token as Tokens.List, docPath, 0)));
         break;
       }
 

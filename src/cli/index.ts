@@ -13,6 +13,15 @@ import { createServer } from '../server/index.js';
 import { getSkillTargets, installWikiSkill } from '../server/skillService.js';
 import { WikiService } from '../server/wikiService.js';
 
+function parsePort(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`无效的端口号：${raw}（应为 1~65535 的整数）`);
+  }
+  return port;
+}
+
 function openBrowser(url: string): void {
   const platform = process.platform;
   if (platform === 'win32') {
@@ -35,13 +44,14 @@ program
   .command('init')
   .description('初始化本地知识库目录 (Git) 并一键安装跨三端 /wiki Skill')
   .option('-d, --dir <path>', '知识库存放目录 (默认 ~/ai-wiki)')
-  .option('-p, --port <number>', '默认 Web 服务端口', String(DEFAULT_PORT))
+  .option('-p, --port <number>', `默认 Web 服务端口 (未配置过时为 ${DEFAULT_PORT})`)
   .option('--no-demo', '不创建示例引导文章')
   .option('--all-targets', '强制安装到全部三端目录，即使本机尚未安装该工具')
-  .action(async (opts: { dir?: string; port: string; demo: boolean; allTargets?: boolean }) => {
+  .action(async (opts: { dir?: string; port?: string; demo: boolean; allTargets?: boolean }) => {
     const existing = loadConfig();
     const wikiDir = opts.dir ? expandHome(opts.dir) : existing.wikiDir;
-    const port = Number(opts.port) || existing.port || DEFAULT_PORT;
+    // Keep a previously configured port unless --port is given explicitly
+    const port = parsePort(opts.port) ?? existing.port ?? DEFAULT_PORT;
 
     saveConfig({ wikiDir, port });
     const wiki = new WikiService(wikiDir);
@@ -85,7 +95,7 @@ program
   .action(async (opts: { dir?: string; port?: string; open?: boolean }) => {
     const config = loadConfig();
     const wikiDir = opts.dir ? expandHome(opts.dir) : config.wikiDir;
-    const port = opts.port ? Number(opts.port) : config.port;
+    const port = parsePort(opts.port) ?? config.port;
     const targetUrl = `http://127.0.0.1:${port}`;
 
     try {

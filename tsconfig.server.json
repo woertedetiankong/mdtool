@@ -12,6 +12,6 @@
     "resolveJsonModule": true,
     "declaration": false
   },
-  "include": ["src/cli/**/*", "src/server/**/*"],
+  "include": ["src/cli/**/*", "src/server/**/*", "src/shared/**/*"],
   "exclude": ["src/web/**/*"]
 }

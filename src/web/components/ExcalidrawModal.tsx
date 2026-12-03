@@ -160,6 +160,17 @@ const ExcalidrawModal: React.FC<ExcalidrawModalProps> = ({
     }
   };
 
+  // A stray click outside the canvas must never throw a drawing away: the backdrop does not
+  // close this modal, and the close button asks first when there is something on the canvas.
+  const requestClose = () => {
+    const hasDrawing = Boolean(
+      apiRef.current?.getSceneElements().some((el: any) => !el.isDeleted),
+    );
+    if (!hasDrawing || window.confirm('关闭白板？尚未保存的修改将会丢失。')) {
+      onClose();
+    }
+  };
+
   const titleText =
     mode === 'mermaid'
       ? 'Excalidraw 白板微调（Mermaid 已自动转为可拖拽矢量元素）'
@@ -168,8 +179,8 @@ const ExcalidrawModal: React.FC<ExcalidrawModalProps> = ({
         : '新建 Excalidraw 手绘白板图';
 
   return (
-    <div className="modal-backdrop excalidraw-backdrop" onClick={onClose}>
-      <div className="modal-box excalidraw-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="modal-backdrop excalidraw-backdrop">
+      <div className="modal-box excalidraw-modal">
         <div className="modal-header">
           <span>{titleText}</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -201,7 +212,7 @@ const ExcalidrawModal: React.FC<ExcalidrawModalProps> = ({
               <Save size={14} />
               <span>{saving || exporting ? '正在保存...' : '保存到笔记 (.excalidraw.svg)'}</span>
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={onClose} title="关闭">
+            <button className="btn btn-ghost btn-sm" onClick={requestClose} title="关闭">
               <X size={16} />
             </button>
           </div>

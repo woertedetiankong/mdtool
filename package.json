@@ -7,7 +7,7 @@
     "mdtool": "./dist/cli/index.js"
   },
   "scripts": {
-    "dev": "tsx src/cli/index.ts dev",
+    "dev": "node scripts/dev.mjs",
     "dev:server": "tsx watch src/server/dev.ts",
     "dev:web": "vite",
     "build:web": "vite build",
@@ -15,13 +15,15 @@
     "build": "npm run build:web && npm run build:server",
     "start": "node dist/cli/index.js serve",
     "init": "tsx src/cli/index.ts init",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@excalidraw/excalidraw": "^0.18.1",
     "@excalidraw/mermaid-to-excalidraw": "^3.6.0",
     "commander": "^12.1.0",
     "docx": "^9.5.1",
+    "dompurify": "^3.5.0",
     "express": "^4.21.2",
     "highlight.js": "^11.11.1",
     "lucide-react": "^0.475.0",

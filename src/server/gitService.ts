@@ -77,14 +77,25 @@ export class GitService {
     }
   }
 
+  /** Full hash of the current HEAD commit, or undefined when the repo has no commits yet. */
+  async getHeadHash(): Promise<string | undefined> {
+    try {
+      const rev = await this.runGit(['rev-parse', 'HEAD']);
+      return rev.stdout.trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async getHistory(filePath?: string, limit = 25): Promise<GitCommitSummary[]> {
     try {
       await this.ensureRepo();
+      const safeLimit = Math.min(200, Math.max(1, Math.floor(Number(limit)) || 25));
       const separator = '<<<MDTOOL_SEP>>>';
       const endMarker = '<<<MDTOOL_END>>>';
       const args = [
         'log',
-        `-${limit}`,
+        `-${safeLimit}`,
         `--pretty=format:%H${separator}%h${separator}%aI${separator}%ar${separator}%s${separator}%an${endMarker}`,
         '--name-only',
       ];

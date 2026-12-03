@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Save, X } from 'lucide-react';
+import { confirmDiscard } from '../utils/confirm';
 import { MermaidBlock } from './MermaidBlock';
 
 interface MermaidEditorModalProps {
@@ -25,24 +26,29 @@ export const MermaidEditorModal: React.FC<MermaidEditorModalProps> = ({
     return () => clearTimeout(timer);
   }, [code]);
 
+  // Closing by Esc / backdrop / cancel asks first when the code was changed
+  const requestClose = useCallback(() => {
+    if (confirmDiscard(code !== initialCode, '图表源码有未保存的修改，确定要放弃吗？')) onClose();
+  }, [code, initialCode, onClose]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') requestClose();
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        onSave(code);
+        if (!saving && code.trim()) onSave(code);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [code, onClose, onSave]);
+  }, [code, requestClose, onSave, saving]);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={requestClose}>
       <div className="modal-box modal-wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span>在线编辑 Mermaid 图表（左侧改源码，右侧实时预览）</span>
-          <button className="btn btn-ghost btn-sm" onClick={onClose}>
+          <button className="btn btn-ghost btn-sm" onClick={requestClose}>
             <X size={16} />
           </button>
         </div>
@@ -64,7 +70,7 @@ export const MermaidEditorModal: React.FC<MermaidEditorModalProps> = ({
           <span style={{ marginRight: 'auto', fontSize: 12, color: 'var(--text-muted)' }}>
             提示：保存后将自动更新原 Markdown 文件并生成一条 Git 提交记录
           </span>
-          <button className="btn" onClick={onClose}>
+          <button className="btn" onClick={requestClose}>
             取消
           </button>
           <button

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { ImagePlus, Save, X } from 'lucide-react';
 import { api, relativePathToAsset } from '../api';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -12,6 +12,8 @@ interface MarkdownEditorProps {
   onSave: (content: string, commitMessage?: string) => void;
   onCancel: () => void;
   onNotify: (msg: string) => void;
+  /** Called whenever the "has unsaved changes" state flips (and with false on unmount). */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
@@ -23,22 +25,37 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   onSave,
   onCancel,
   onNotify,
+  onDirtyChange,
 }) => {
   const [content, setContent] = useState(initialContent);
   const [commitMessage, setCommitMessage] = useState('');
   const [uploading, setUploading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  // The preview may lag a keystroke behind so typing stays responsive in long notes
+  const previewContent = useDeferredValue(content);
+
+  // Compare against the content this editing session started from
+  const baseContentRef = useRef(initialContent);
+  const dirty = content !== baseContentRef.current;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        onSave(content, commitMessage || undefined);
+        if (!saving) onSave(content, commitMessage || undefined);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [content, commitMessage, onSave]);
+  }, [content, commitMessage, onSave, saving]);
 
   const insertAtCursor = (snippet: string) => {
     const el = textareaRef.current;
@@ -46,10 +63,15 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       setContent((prev) => `${prev}\n${snippet}\n`);
       return;
     }
+    // Read the selection now and splice into the latest content: this runs after an async
+    // upload, and the user may have kept typing in the meantime.
     const start = el.selectionStart;
     const end = el.selectionEnd;
-    const next = content.slice(0, start) + snippet + content.slice(end);
-    setContent(next);
+    setContent((prev) => {
+      const from = Math.min(start, prev.length);
+      const to = Math.min(Math.max(end, from), prev.length);
+      return prev.slice(0, from) + snippet + prev.slice(to);
+    });
     requestAnimationFrame(() => {
       el.focus();
       const pos = start + snippet.length;
@@ -147,7 +169,12 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           spellCheck={false}
         />
         <div className="editor-preview">
-          <MarkdownRenderer content={content} docPath={docPath} theme={theme} slugMap={slugMap} />
+          <MarkdownRenderer
+            content={previewContent}
+            docPath={docPath}
+            theme={theme}
+            slugMap={slugMap}
+          />
         </div>
       </div>
     </div>

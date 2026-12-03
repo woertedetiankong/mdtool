@@ -1,40 +1,12 @@
+import { parseFrontmatter } from '../../shared/frontmatter';
 import type { DocFrontmatter } from '../types';
 
+/** Same parser the server uses, so the client and the API never disagree on metadata. */
 export function parseFrontmatterClient(markdown: string): {
   frontmatter: DocFrontmatter;
   body: string;
 } {
-  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!match) {
-    return { frontmatter: {}, body: markdown };
-  }
-
-  const rawYaml = match[1];
-  const body = markdown.slice(match[0].length);
-  const fm: DocFrontmatter = {};
-
-  for (const line of rawYaml.split(/\r?\n/)) {
-    const kv = line.match(/^\s*([a-zA-Z0-9_-]+)\s*:\s*(.*)\s*$/);
-    if (!kv) continue;
-    const key = kv[1].toLowerCase();
-    let val = kv[2].trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    if (key === 'name') fm.name = val;
-    else if (key === 'description') fm.description = val;
-    else if (key === 'updated') fm.updated = val;
-    else if (key === 'source') fm.source = val;
-    else if (key === 'tags') {
-      const cleaned = val.replace(/^\[/, '').replace(/\]$/, '');
-      fm.tags = cleaned
-        .split(/[,，]/)
-        .map((s) => s.trim().replace(/^["'`]|["'`]$/g, ''))
-        .filter(Boolean);
-    }
-  }
-
-  return { frontmatter: fm, body };
+  return parseFrontmatter(markdown);
 }
 
 /**
@@ -89,33 +61,4 @@ export interface TocHeading {
   id: string;
   level: 2 | 3;
   text: string;
-}
-
-/**
- * Extract ordered H2/H3 headings outside fenced code blocks for the floating Table of Contents.
- */
-export function extractTocHeadings(markdown: string): TocHeading[] {
-  const { body } = parseFrontmatterClient(markdown);
-  const withoutCode = body.replace(/```[\s\S]*?```/g, '');
-  const headings: TocHeading[] = [];
-  let idx = 0;
-
-  for (const line of withoutCode.split(/\r?\n/)) {
-    const match = line.match(/^(#{2,3})\s+(.+?)\s*#*$/);
-    if (!match) continue;
-    const level = match[1].length as 2 | 3;
-    const cleanText = match[2]
-      .replace(/`([^`]+)`/g, '$1')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .trim();
-    if (cleanText) {
-      headings.push({
-        id: `md-heading-${idx++}`,
-        level,
-        text: cleanText,
-      });
-    }
-  }
-  return headings;
 }

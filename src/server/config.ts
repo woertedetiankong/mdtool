@@ -12,6 +12,8 @@ export interface DreamApiConfig {
 }
 
 export interface DreamMetaState {
+  /** Wiki directory this state belongs to; state recorded for another wiki is ignored. */
+  wikiDir?: string;
   lastDreamAt?: string;
   lastDreamCommit?: string;
   lastDreamDocCount?: number;
@@ -78,6 +80,15 @@ export function saveConfig(patch: Partial<MdtoolConfig>): MdtoolConfig {
   };
 
   fs.mkdirSync(CONFIG_DIR, { recursive: true });
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2) + '\n', 'utf-8');
+  // The config can hold an API key: keep it readable by the owner only.
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2) + '\n', {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
+  try {
+    fs.chmodSync(CONFIG_FILE, 0o600);
+  } catch {
+    // Best effort (no POSIX permissions on some filesystems)
+  }
   return next;
 }

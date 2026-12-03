@@ -1,10 +1,6 @@
-export interface DocFrontmatter {
-  name?: string;
-  description?: string;
-  tags?: string[];
-  updated?: string;
-  source?: string;
-}
+import type { DocFrontmatter } from '../shared/frontmatter';
+
+export type { DocFrontmatter };
 
 export interface TreeNode {
   name: string;
@@ -39,6 +35,8 @@ export interface WikiDocument {
   hasConflict: boolean;
   backlinks: BacklinkItem[];
   content: string;
+  /** Hash of `content`; sent back as `baseVersion` on save to detect concurrent edits. */
+  version: string;
   updatedAt: string;
   size: number;
 }
@@ -112,4 +110,6 @@ export interface DreamProposal {
   changes: string[];
   modelUsed: string;
   docsScanned: number;
+  docsTotal?: number;
+  warnings?: string[];
 }

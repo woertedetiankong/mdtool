@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Copy,
   FileDown,
@@ -11,25 +11,26 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api, relativePathToAsset } from './api';
+import { localDateString } from '../shared/frontmatter';
+import { api, isApiError, relativePathToAsset } from './api';
 import { DreamModal } from './components/DreamModal';
 import { GitHistoryDrawer } from './components/GitHistoryDrawer';
 import { MarkdownEditor } from './components/MarkdownEditor';
-import {
-  MarkdownRenderer,
-  replaceMermaidBlock,
-  replaceSvgBlock,
-  restoreMermaidFromWhiteboard,
-  updateMermaidWithWhiteboard,
-} from './components/MarkdownRenderer';
+import { MarkdownRenderer } from './components/MarkdownRenderer';
 import { MermaidEditorModal } from './components/MermaidEditorModal';
 import { SearchModal } from './components/SearchModal';
 import { Sidebar } from './components/Sidebar';
 import { SvgEditorModal } from './components/SvgEditorModal';
 import { WikiDirModal } from './components/WikiDirModal';
 import type { DreamStatus, TreeNode, WikiDocument, WikiStats } from './types';
-import { exportMarkdownToDocx } from './utils/exportDocx';
-import { extractTocHeadings, parseFrontmatterClient } from './utils/markdownMeta';
+import { confirmDiscard } from './utils/confirm';
+import {
+  replaceMermaidBlock,
+  replaceSvgBlock,
+  restoreMermaidFromWhiteboard,
+  updateMermaidWithWhiteboard,
+} from './utils/fencedBlocks';
+import { parseFrontmatterClient, type TocHeading } from './utils/markdownMeta';
 
 const ExcalidrawModal = lazy(() => import('./components/ExcalidrawModal'));
 
@@ -37,6 +38,19 @@ type WhiteboardSession =
   | { mode: 'mermaid'; blockIndex: number; code: string }
   | { mode: 'edit-svg'; assetRelPath: string; assetUrl: string }
   | { mode: 'new' };
+
+/** Thrown when the user declines to overwrite a note that changed on disk while they edited it. */
+class SaveCancelled extends Error {}
+
+/** File-name stem for a new note: keeps letters/digits of any script, so Chinese titles survive. */
+function slugifyTitle(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  return slug || `note-${Date.now().toString(36)}`;
+}
 
 function findFirstDoc(nodes: TreeNode[]): string | null {
   for (const n of nodes) {
@@ -80,9 +94,20 @@ export const App: React.FC = () => {
   const [assetVersion, setAssetVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
+  // True while the editor holds changes that have not been saved
+  const [editorDirty, setEditorDirty] = useState(false);
+  // Headings of the note on screen, reported by the renderer (ids match the DOM)
+  const [tocHeadings, setTocHeadings] = useState<TocHeading[]>([]);
+
   const activePathRef = useRef(activePath);
   const isEditingRef = useRef(isEditing);
   const lastSelfWriteRef = useRef(0);
+  const loadSeqRef = useRef(0);
+  // Version of the note at the moment editing started: saving checks the file is still that one
+  const editBaseVersionRef = useRef<string | undefined>(undefined);
+  const hasUnsavedEdits = isEditing && editorDirty;
+  const unsavedRef = useRef(false);
+  unsavedRef.current = hasUnsavedEdits || whiteboard !== null;
 
   useEffect(() => {
     activePathRef.current = activePath;
@@ -92,10 +117,16 @@ export const App: React.FC = () => {
     isEditingRef.current = isEditing;
   }, [isEditing]);
 
-  const tocHeadings = useMemo(() => {
-    if (!doc || isEditing) return [];
-    return extractTocHeadings(doc.content);
-  }, [doc, isEditing]);
+  // Closing or reloading the tab would silently drop unsaved work: let the browser ask first
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!unsavedRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -133,15 +164,20 @@ export const App: React.FC = () => {
 
   const loadDoc = useCallback(async (filePath: string) => {
     if (!filePath) return;
+    // Only the most recent request may update the view: a slow response for a note the user
+    // already navigated away from must not replace the one they are looking at.
+    const seq = ++loadSeqRef.current;
     setLoadingDoc(true);
     try {
       const loaded = await api.getDocument(filePath);
+      if (seq !== loadSeqRef.current) return;
       setDoc(loaded);
       setActivePath(loaded.path);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       notify(`加载文档失败：${(err as Error).message}`);
     } finally {
-      setLoadingDoc(false);
+      if (seq === loadSeqRef.current) setLoadingDoc(false);
     }
   }, [notify]);
 
@@ -151,10 +187,53 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (activePath) {
-      setIsEditing(false);
       void loadDoc(activePath);
     }
   }, [activePath, loadDoc]);
+
+  /** Navigate to another note, asking first if that would discard unsaved edits. */
+  const openDoc = useCallback((targetPath: string) => {
+    if (!targetPath) return;
+    if (isEditingRef.current) {
+      if (targetPath === activePathRef.current) return;
+      if (!confirmDiscard(unsavedRef.current)) return;
+      setIsEditing(false);
+    }
+    setActivePath(targetPath);
+  }, []);
+
+  const startEditing = () => {
+    if (!doc) return;
+    editBaseVersionRef.current = doc.version;
+    setEditorDirty(false);
+    setIsEditing(true);
+  };
+
+  const stopEditing = () => {
+    if (!confirmDiscard(hasUnsavedEdits)) return;
+    setIsEditing(false);
+    // The file may have changed on disk while the editor was open (auto-refresh is paused then)
+    if (doc) void loadDoc(doc.path);
+  };
+
+  /**
+   * Apply a small edit (one diagram, one appended section) to the current note and save it.
+   * The edit is computed from the content the server has: if the file changed since it was
+   * loaded, it is re-read and the edit re-applied, so the other change is never overwritten.
+   */
+  const saveDocTransform = async (transform: (content: string) => string, message: string) => {
+    if (!doc) throw new Error('没有打开的文档');
+    let base: WikiDocument = doc;
+    for (let attempt = 0; ; attempt++) {
+      const next = transform(base.content);
+      try {
+        return await api.saveDocument(base.path, next, message, { baseVersion: base.version });
+      } catch (err) {
+        if (!isApiError(err, 'version_conflict') || attempt >= 2) throw err;
+        base = await api.getDocument(base.path);
+      }
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -174,11 +253,12 @@ export const App: React.FC = () => {
     es.addEventListener('wiki-changed', () => {
       const currentPath = activePathRef.current;
       void loadTree(currentPath);
-      if (currentPath && !isEditingRef.current) {
+      const editing = isEditingRef.current;
+      if (currentPath && !editing) {
         void loadDoc(currentPath);
       }
       setAssetVersion((v) => v + 1);
-      if (Date.now() - lastSelfWriteRef.current > 1800) {
+      if (!editing && Date.now() - lastSelfWriteRef.current > 1800) {
         notify('检测到本地笔记更新，已自动刷新');
       }
     });
@@ -192,13 +272,28 @@ export const App: React.FC = () => {
     setSaving(true);
     lastSelfWriteRef.current = Date.now();
     try {
-      const res = await api.saveDocument(doc.path, newContent, commitMessage);
+      let res;
+      try {
+        res = await api.saveDocument(doc.path, newContent, commitMessage, {
+          baseVersion: editBaseVersionRef.current,
+        });
+      } catch (err) {
+        if (!isApiError(err, 'version_conflict')) throw err;
+        const overwrite = window.confirm(
+          '这篇笔记在你编辑期间被其他程序修改过（例如 AI 通过 /wiki 更新了它）。\n\n' +
+            '「确定」：用你现在的内容覆盖（对方的版本仍保留在 Git 更新记录里）。\n' +
+            '「取消」：先不保存，继续留在编辑器里。',
+        );
+        if (!overwrite) throw new SaveCancelled();
+        res = await api.saveDocument(doc.path, newContent, commitMessage);
+      }
       setDoc(res.doc);
       setIsEditing(false);
       await loadTree(res.doc.path);
       notify(res.hash ? `已保存并自动提交 Git (${res.hash})` : '已保存');
     } catch (err) {
-      notify(`保存失败：${(err as Error).message}`);
+      if (err instanceof SaveCancelled) notify('已取消保存，你的修改仍在编辑器中');
+      else notify(`保存失败：${(err as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -206,13 +301,12 @@ export const App: React.FC = () => {
 
   const handleSaveMermaid = async (newCode: string) => {
     if (!doc || !mermaidEdit) return;
-    const updatedMarkdown = replaceMermaidBlock(doc.content, mermaidEdit.index, newCode);
+    const target = mermaidEdit;
     setSaving(true);
     lastSelfWriteRef.current = Date.now();
     try {
-      const res = await api.saveDocument(
-        doc.path,
-        updatedMarkdown,
+      const res = await saveDocTransform(
+        (content) => replaceMermaidBlock(content, target.index, newCode, target.code),
         `wiki: 在线更新 ${doc.title} 中的 Mermaid 图表`,
       );
       setDoc(res.doc);
@@ -227,13 +321,12 @@ export const App: React.FC = () => {
 
   const handleSaveSvg = async (newCode: string) => {
     if (!doc || !svgEdit) return;
-    const updatedMarkdown = replaceSvgBlock(doc.content, svgEdit.index, newCode);
+    const target = svgEdit;
     setSaving(true);
     lastSelfWriteRef.current = Date.now();
     try {
-      const res = await api.saveDocument(
-        doc.path,
-        updatedMarkdown,
+      const res = await saveDocTransform(
+        (content) => replaceSvgBlock(content, target.index, newCode, target.code),
         `wiki: 在线更新 ${doc.title} 中的 SVG 架构图`,
       );
       setDoc(res.doc);
@@ -251,6 +344,7 @@ export const App: React.FC = () => {
     options: { replaceMermaid: boolean },
   ) => {
     if (!doc || !whiteboard) return;
+    const session = whiteboard;
     setSaving(true);
     lastSelfWriteRef.current = Date.now();
     try {
@@ -278,19 +372,17 @@ export const App: React.FC = () => {
         const relPath = relativePathToAsset(doc.path, saved.assetRelPath);
         const imgMarkdown = `![Excalidraw 白板图](${relPath})`;
 
-        const nextContent =
-          whiteboard.mode === 'mermaid'
-            ? updateMermaidWithWhiteboard(
-                doc.content,
-                whiteboard.blockIndex,
-                imgMarkdown,
-                options.replaceMermaid,
-              )
-            : `${doc.content.trimEnd()}\n\n## 手绘白板图\n\n${imgMarkdown}\n`;
-
-        const res = await api.saveDocument(
-          doc.path,
-          nextContent,
+        const res = await saveDocTransform(
+          (content) =>
+            session.mode === 'mermaid'
+              ? updateMermaidWithWhiteboard(
+                  content,
+                  session.blockIndex,
+                  imgMarkdown,
+                  options.replaceMermaid,
+                  session.code,
+                )
+              : `${content.trimEnd()}\n\n## 手绘白板图\n\n${imgMarkdown}\n`,
           whiteboard.mode === 'mermaid'
             ? `wiki: 将 ${doc.title} 的 Mermaid 图转为 Excalidraw 白板图`
             : `wiki: 在 ${doc.title} 中新增 Excalidraw 白板图`,
@@ -313,15 +405,14 @@ export const App: React.FC = () => {
     if (!window.confirm('确定将这张白板图一键还原为原始 Mermaid 流程图吗？（Git 历史仍保留白板版本，随时可切回）')) {
       return;
     }
-    const nextContent = restoreMermaidFromWhiteboard(doc.content, rawImageSrc, originalMermaid);
     setSaving(true);
     lastSelfWriteRef.current = Date.now();
     try {
-      const res = await api.saveDocument(
-        doc.path,
-        nextContent,
-        `wiki: 将 ${doc.title} 中的白板图还原为 Mermaid 流程图`,
-      );
+      const res = await saveDocTransform((content) => {
+        const next = restoreMermaidFromWhiteboard(content, rawImageSrc, originalMermaid);
+        if (next === content) throw new Error('未能在源文件中定位这张白板图，请改用「编辑」模式手动修改');
+        return next;
+      }, `wiki: 将 ${doc.title} 中的白板图还原为 Mermaid 流程图`);
       setDoc(res.doc);
       notify(res.hash ? `已还原为 Mermaid 流程图并提交 Git (${res.hash})` : '已还原为 Mermaid 流程图');
     } catch (err) {
@@ -334,14 +425,20 @@ export const App: React.FC = () => {
   const handleCopyMarkdown = async () => {
     if (!doc) return;
     const cleanBody = parseFrontmatterClient(doc.content).body.trim();
-    await navigator.clipboard.writeText(cleanBody);
-    notify('已复制干净 Markdown 正文（不含 Frontmatter）');
+    try {
+      await navigator.clipboard.writeText(cleanBody);
+      notify('已复制干净 Markdown 正文（不含 Frontmatter）');
+    } catch {
+      notify('复制失败：浏览器没有授予剪贴板权限');
+    }
   };
 
   const handleExportDocx = async () => {
     if (!doc) return;
     setExporting(true);
     try {
+      // Loaded on demand: the Word exporter (docx + marked) is large and rarely used
+      const { exportMarkdownToDocx } = await import('./utils/exportDocx');
       await exportMarkdownToDocx(doc.content, doc.title, doc.path);
       notify(`已导出 ${doc.title}.docx（含矢量图与本地图片）`);
     } catch (err) {
@@ -354,17 +451,14 @@ export const App: React.FC = () => {
   const handleCreateDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = newDocTitle.trim();
-    let target = newDocPath.trim();
-    if (!target || target === 'topics/') {
-      const slug = (title || `note-${Date.now().toString(36)}`)
-        .toLowerCase()
-        .replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-      target = `topics/${slug}.md`;
+    let target = newDocPath.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!target || target.endsWith('/')) {
+      // Only a folder (or nothing) was given: name the file after the title
+      target = `${target || 'topics/'}${slugifyTitle(title)}.md`;
     }
-    if (!target.endsWith('.md')) target += '.md';
+    if (!/\.md$/i.test(target)) target += '.md';
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDateString();
     const stem = target.split('/').pop()?.replace(/\.md$/i, '') || 'note';
     const template = `---
 name: ${stem}
@@ -388,17 +482,27 @@ source: 手动创建
 `;
 
     setSaving(true);
+    lastSelfWriteRef.current = Date.now();
     try {
-      const res = await api.saveDocument(target, template, `wiki: 新建笔记 ${title || target}`);
+      // createOnly: never replace a note that already exists at this path
+      const res = await api.saveDocument(target, template, `wiki: 新建笔记 ${title || target}`, {
+        createOnly: true,
+      });
       setNewDocOpen(false);
       setNewDocTitle('');
       setNewDocPath('topics/');
       await loadTree(res.doc.path);
       setDoc(res.doc);
+      editBaseVersionRef.current = res.doc.version;
+      setEditorDirty(false);
       setIsEditing(true);
       notify(`已创建 ${res.doc.path}`);
     } catch (err) {
-      notify(`创建失败：${(err as Error).message}`);
+      if (isApiError(err, 'already_exists')) {
+        notify(`已存在同名笔记 ${target}，请换一个标题或路径（原笔记未被改动）`);
+      } else {
+        notify(`创建失败：${(err as Error).message}`);
+      }
     } finally {
       setSaving(false);
     }
@@ -410,6 +514,7 @@ source: 手动创建
     try {
       await api.deleteDocument(doc.path);
       notify(`已删除 ${doc.path}`);
+      setDoc(null);
       await loadTree('_index.md');
     } catch (err) {
       notify(`删除失败：${(err as Error).message}`);
@@ -423,18 +528,23 @@ source: 手动创建
         stats={stats}
         dreamStatus={dreamStatus}
         activePath={activePath}
-        onSelect={(p) => setActivePath(p)}
+        onSelect={openDoc}
         onOpenSearch={() => {
           setSearchInitialTag(undefined);
           setSearchOpen(true);
         }}
-        onNewDoc={() => setNewDocOpen(true)}
+        onNewDoc={() => {
+          if (confirmDiscard(hasUnsavedEdits)) setNewDocOpen(true);
+        }}
         onRefresh={() => {
           void loadTree(activePath);
-          if (activePath) void loadDoc(activePath);
+          // While editing, keep the editor's base version: saving will detect outside changes
+          if (activePath && !isEditing) void loadDoc(activePath);
           notify('已刷新本地知识库');
         }}
-        onOpenDirSettings={() => setDirSettingsOpen(true)}
+        onOpenDirSettings={() => {
+          if (confirmDiscard(hasUnsavedEdits)) setDirSettingsOpen(true);
+        }}
         onOpenDream={() => {
           void loadDreamStatus();
           setDreamOpen(true);
@@ -450,7 +560,7 @@ source: 手动创建
           <div className="topbar-actions">
             {doc && !isEditing && (
               <>
-                <button className="btn" onClick={() => setIsEditing(true)}>
+                <button className="btn" onClick={startEditing}>
                   <Pencil size={14} />
                   <span>编辑</span>
                 </button>
@@ -511,14 +621,16 @@ source: 手动创建
           </div>
         ) : doc && isEditing ? (
           <MarkdownEditor
+            key={doc.path}
             docPath={doc.path}
             initialContent={doc.content}
             theme={theme}
             slugMap={slugMap}
             saving={saving}
             onSave={handleSaveDoc}
-            onCancel={() => setIsEditing(false)}
+            onCancel={stopEditing}
             onNotify={notify}
+            onDirtyChange={setEditorDirty}
           />
         ) : doc ? (
           <main className="content-scroll">
@@ -531,7 +643,8 @@ source: 手动创建
                   slugMap={slugMap}
                   backlinks={doc.backlinks}
                   assetVersion={assetVersion}
-                  onNavigateDoc={(p) => setActivePath(p)}
+                  onNavigateDoc={openDoc}
+                  onHeadings={setTocHeadings}
                   onClickTag={(tag) => {
                     setSearchInitialTag(tag);
                     setSearchOpen(true);
@@ -587,7 +700,7 @@ source: 手动创建
       {searchOpen && (
         <SearchModal
           initialTag={searchInitialTag}
-          onSelect={(p) => setActivePath(p)}
+          onSelect={openDoc}
           onClose={() => {
             setSearchOpen(false);
             setSearchInitialTag(undefined);
@@ -649,7 +762,12 @@ source: 手动创建
       )}
 
       {newDocOpen && (
-        <div className="modal-backdrop" onClick={() => setNewDocOpen(false)}>
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!newDocTitle.trim()) setNewDocOpen(false);
+          }}
+        >
           <form
             className="modal-box"
             style={{ maxWidth: 460 }}
@@ -708,6 +826,8 @@ source: 手动创建
             setStats(res.stats);
             setSlugMap(res.slugMap || {});
             const nextDoc = findFirstDoc(res.tree) || '_index.md';
+            setIsEditing(false);
+            setDoc(null);
             setActivePath(nextDoc);
             void loadDoc(nextDoc);
             const skillCount = res.syncedSkills.length;
@@ -729,7 +849,7 @@ source: 手动创建
             setStats(res.stats);
             setSlugMap(res.slugMap || {});
             setDreamStatus(res.dreamStatus);
-            if (activePath) {
+            if (activePath && !isEditing) {
               void loadDoc(activePath);
             }
             notify(

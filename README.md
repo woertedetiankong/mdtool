@@ -19,8 +19,10 @@
 ### 方式二：命令行手动运行
 
 ```bash
-# 1. 安装依赖并构建（国内推荐加 npmmirror）
-npm install --legacy-peer-deps --registry=https://registry.npmmirror.com
+# 1. 安装依赖并构建
+#    lockfile 记录的是官方源地址，npm 会自动换成你本机配置的源；
+#    想临时走国内镜像可追加 --registry=https://registry.npmmirror.com
+npm install --legacy-peer-deps
 npm run build
 
 # 2. 初始化本地知识库 (默认 ~/ai-wiki) 并一键安装跨三端 /wiki Skill
@@ -29,6 +31,14 @@ node dist/cli/index.js init
 
 # 3. 启动本地 Web 知识库工作台（端口已启动时自动打开现有服务，不报错）
 node dist/cli/index.js serve --open
+```
+
+### 参与开发
+
+```bash
+npm run dev        # 同时启动 API 服务（改动自动重载）与 Vite 前端开发服务器
+npm test           # 单元测试（Frontmatter 解析、代码块定位、路径与并发保护、做梦整理安全逻辑）
+npm run typecheck  # 前后端类型检查
 ```
 
 ---

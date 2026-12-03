@@ -15,7 +15,7 @@ import {
   pickDirectoryNative,
 } from './folderPicker.js';
 import { installWikiSkill } from './skillService.js';
-import { WikiService } from './wikiService.js';
+import { WikiError, WikiService } from './wikiService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,6 +58,32 @@ function copyPathNoOverwrite(src: string, dst: string): number {
   return 0;
 }
 
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1']);
+
+function hostnameOf(hostHeader: string): string {
+  const value = hostHeader.trim().toLowerCase();
+  if (value.startsWith('[')) {
+    return value.slice(1, value.indexOf(']'));
+  }
+  return value.replace(/:\d+$/, '');
+}
+
+function isLoopbackHostname(name: string): boolean {
+  return LOOPBACK_HOSTNAMES.has(name) || name.endsWith('.localhost');
+}
+
+/** Send an error as JSON, using the status/code of a WikiError when there is one. */
+function sendError(res: express.Response, err: unknown, fallbackStatus = 400): void {
+  if (err instanceof WikiError) {
+    res.status(err.status).json({ error: err.message, code: err.code });
+    return;
+  }
+  res.status(fallbackStatus).json({ error: (err as Error).message });
+}
+
+/** Entries that do not count as "content" when deciding whether a directory is empty. */
+const IGNORABLE_DIR_ENTRIES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', '.git']);
+
 export interface ServerOptions {
   wikiDir: string;
   port: number;
@@ -69,7 +95,37 @@ export async function createServer(options: ServerOptions) {
   let wiki = new WikiService(currentWikiDir);
   await wiki.ensureInitialized(true);
 
+  const boundHost = options.host || '127.0.0.1';
+  const loopbackOnly = isLoopbackHostname(hostnameOf(boundHost));
+
   const app = express();
+
+  // This server reads and writes local files, so only pages it serves itself may call it:
+  // - Host must be a loopback name (blocks DNS rebinding) while bound to loopback;
+  // - a cross-site Origin is rejected (blocks other websites from posting to it).
+  app.use((req, res, next) => {
+    const host = hostnameOf(String(req.headers.host || ''));
+    if (loopbackOnly && !isLoopbackHostname(host)) {
+      res.status(403).json({ error: 'Forbidden host', code: 'forbidden_host' });
+      return;
+    }
+    const origin = req.headers.origin;
+    if (typeof origin === 'string' && origin) {
+      let originHost = '';
+      try {
+        originHost = new URL(origin).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      } catch {
+        originHost = '';
+      }
+      const allowed = loopbackOnly ? isLoopbackHostname(originHost) : originHost === host;
+      if (!allowed) {
+        res.status(403).json({ error: 'Forbidden origin', code: 'forbidden_origin' });
+        return;
+      }
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '25mb' }));
 
   // Health & wiki metadata
@@ -103,26 +159,32 @@ export async function createServer(options: ServerOptions) {
     try {
       res.json(wiki.readDocument(filePath));
     } catch (err) {
-      res.status(404).json({ error: (err as Error).message });
+      sendError(res, err, 404);
     }
   });
 
   // Save / create markdown document
   app.put('/api/file', async (req, res) => {
-    const { path: filePath, content, commitMessage } = req.body as {
+    const { path: filePath, content, commitMessage, createOnly, baseVersion } = (req.body ||
+      {}) as {
       path?: string;
       content?: string;
       commitMessage?: string;
+      createOnly?: boolean;
+      baseVersion?: string;
     };
     if (!filePath || typeof content !== 'string') {
       res.status(400).json({ error: 'Missing path or content' });
       return;
     }
     try {
-      const result = await wiki.writeDocument(filePath, content, commitMessage);
+      const result = await wiki.writeDocument(filePath, content, commitMessage, {
+        createOnly: createOnly === true,
+        baseVersion: typeof baseVersion === 'string' && baseVersion ? baseVersion : undefined,
+      });
       res.json(result);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendError(res, err);
     }
   });
 
@@ -137,7 +199,7 @@ export async function createServer(options: ServerOptions) {
       await wiki.deleteDocument(filePath);
       res.json({ ok: true });
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendError(res, err);
     }
   });
 
@@ -201,11 +263,17 @@ export async function createServer(options: ServerOptions) {
         if (!rel || rel === '.git' || rel.startsWith('.git/') || rel.includes('/.git/')) {
           return;
         }
+        if (/\.tmp$/i.test(rel)) return; // our own atomic-write temp files
         pendingChangedPath = rel;
         if (debounceTimer) clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
           broadcastChange(pendingChangedPath);
         }, 300);
+      });
+      // Without a listener, a watcher error (e.g. the directory was removed) would crash the server
+      watcher.on('error', () => {
+        watcher?.close();
+        watcher = null;
       });
     } catch {
       // Graceful fallback if OS does not support recursive fs.watch
@@ -257,7 +325,7 @@ export async function createServer(options: ServerOptions) {
   });
 
   app.post('/api/dream/apply', async (req, res) => {
-    const { merges, updates, newIndexContent, summary } = req.body as {
+    const { merges, updates, newIndexContent, summary } = (req.body || {}) as {
       merges?: any[];
       updates?: any[];
       newIndexContent?: string;
@@ -280,7 +348,7 @@ export async function createServer(options: ServerOptions) {
         slugMap: wiki.getSlugMap(),
       });
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendError(res, err);
     }
   });
 
@@ -335,10 +403,12 @@ export async function createServer(options: ServerOptions) {
       wikiDir: rawInput,
       migrateExisting = true,
       syncSkills = true,
-    } = req.body as {
+      confirmNonEmpty = false,
+    } = (req.body || {}) as {
       wikiDir?: string;
       migrateExisting?: boolean;
       syncSkills?: boolean;
+      confirmNonEmpty?: boolean;
     };
 
     if (!rawInput || !rawInput.trim()) {
@@ -373,6 +443,31 @@ export async function createServer(options: ServerOptions) {
       if (migrateExisting && normTarget.startsWith(normPrev + path.sep)) {
         res.status(400).json({ error: '启用迁移时，新目录不能位于当前目录内部（会造成循环复制）' });
         return;
+      }
+
+      // Every save runs `git add -A` in the wiki directory. Pointing the wiki at a folder that
+      // already holds unrelated files (or someone's project repo) would commit all of them,
+      // so that needs an explicit confirmation.
+      if (
+        fs.existsSync(targetDir) &&
+        !fs.existsSync(path.join(targetDir, '_index.md')) &&
+        confirmNonEmpty !== true
+      ) {
+        const existing = fs
+          .readdirSync(targetDir)
+          .filter((name) => !IGNORABLE_DIR_ENTRIES.has(name));
+        const isGitRepo = fs.existsSync(path.join(targetDir, '.git'));
+        if (existing.length > 0 || isGitRepo) {
+          res.status(409).json({
+            code: 'non_empty_dir',
+            entryCount: existing.length,
+            isGitRepo,
+            error: isGitRepo
+              ? '目标目录已经是一个 Git 仓库且不是 MDTool 知识库'
+              : `目标目录已有 ${existing.length} 个文件/文件夹且不是 MDTool 知识库`,
+          });
+          return;
+        }
       }
 
       fs.mkdirSync(targetDir, { recursive: true });
@@ -438,14 +533,14 @@ export async function createServer(options: ServerOptions) {
       });
       res.json(saved);
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendError(res, err);
     }
   });
 
   // Git commit history
   app.get('/api/git/history', async (req, res) => {
     const filePath = req.query.path ? String(req.query.path) : undefined;
-    const limit = req.query.limit ? Math.min(100, Number(req.query.limit) || 25) : 25;
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit)) || 25));
     try {
       const safeFile = filePath ? wiki.normalizeRelPath(filePath) : undefined;
       const commits = await wiki.git.getHistory(safeFile, limit);
@@ -480,17 +575,21 @@ export async function createServer(options: ServerOptions) {
       return;
     }
     try {
-      const safeFile = wiki.normalizeRelPath(filePath);
+      const safeFile = wiki.normalizeDocPath(filePath);
       await wiki.git.restoreFileFromCommit(hash, safeFile);
       const doc = wiki.readDocument(safeFile);
       res.json({ ok: true, doc });
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      sendError(res, err);
     }
   });
 
   // Serve local wiki assets dynamically from whichever wikiDir is currently active
   app.use('/wiki-assets', (req, res, next) => {
+    // Assets are user content on the app's own origin: never let one run as a page.
+    // (`sandbox` only affects direct navigation; <img> and fetch() keep working.)
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
     express.static(currentWikiDir, { fallthrough: true })(req, res, next);
   });
 
@@ -528,7 +627,7 @@ export async function createServer(options: ServerOptions) {
   }
 
   return new Promise<{ server: ReturnType<typeof app.listen>; url: string }>((resolve, reject) => {
-    const host = options.host || '127.0.0.1';
+    const host = boundHost;
     const server = app.listen(options.port, host, () => {
       startWatcher();
       resolve({

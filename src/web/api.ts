@@ -10,17 +10,38 @@ import type {
   WikiStats,
 } from './types';
 
+/** API failure carrying the HTTP status and the server's machine-readable `code`. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+    public readonly details: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export function isApiError(err: unknown, code?: string): err is ApiError {
+  return err instanceof ApiError && (code === undefined || err.code === code);
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let code: string | undefined;
+    let details: Record<string, unknown> = {};
     try {
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; code?: string };
       if (data.error) msg = data.error;
+      code = data.code;
+      details = data as Record<string, unknown>;
     } catch {
       // ignore json parse failure
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status, code, details);
   }
   return (await res.json()) as T;
 }
@@ -34,15 +55,22 @@ export const api = {
     return request(`/api/file?path=${encodeURIComponent(path)}`);
   },
 
+  /**
+   * Save a document.
+   * - `createOnly`: fail (code `already_exists`) instead of replacing an existing note.
+   * - `baseVersion`: the `version` this edit started from; the save fails (code
+   *   `version_conflict`) if the file changed on disk since.
+   */
   saveDocument(
     path: string,
     content: string,
     commitMessage?: string,
+    options: { createOnly?: boolean; baseVersion?: string } = {},
   ): Promise<{ doc: WikiDocument; committed: boolean; hash?: string }> {
     return request('/api/file', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, content, commitMessage }),
+      body: JSON.stringify({ path, content, commitMessage, ...options }),
     });
   },
 
@@ -135,6 +163,8 @@ export const api = {
     wikiDir: string;
     migrateExisting: boolean;
     syncSkills: boolean;
+    /** Set after the user confirmed using a non-empty folder that is not an MDTool wiki. */
+    confirmNonEmpty?: boolean;
   }): Promise<{
     wikiDir: string;
     migrated: boolean;

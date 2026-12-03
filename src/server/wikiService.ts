@@ -1,13 +1,48 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  detectConflictMarker,
+  localDateString,
+  parseFrontmatter,
+  type DocFrontmatter,
+} from '../shared/frontmatter.js';
 import { GitService } from './gitService.js';
 
-export interface DocFrontmatter {
-  name?: string;
-  description?: string;
-  tags?: string[];
-  updated?: string;
-  source?: string;
+export { parseFrontmatter };
+export type { DocFrontmatter };
+
+/**
+ * Error carrying an HTTP status and a machine-readable code, so the API layer can tell
+ * "already exists" / "changed on disk" apart from plain bad requests.
+ */
+export class WikiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string,
+  ) {
+    super(message);
+    this.name = 'WikiError';
+  }
+}
+
+export function contentVersion(content: string): string {
+  return crypto.createHash('sha1').update(content, 'utf8').digest('hex').slice(0, 16);
+}
+
+const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
+
+/** Keep letters/digits of any script (so Chinese slugs survive) and collapse the rest to "-". */
+function toSafeSegment(input: string, fallback: string, maxLength = 48): string {
+  const cleaned = input
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, maxLength)
+    .replace(/-+$/g, '');
+  return cleaned || fallback;
 }
 
 export interface TreeNode {
@@ -37,8 +72,26 @@ export interface WikiDocument {
   hasConflict: boolean;
   backlinks: BacklinkItem[];
   content: string;
+  /** Hash of `content`; send it back as `baseVersion` when saving to detect concurrent edits. */
+  version: string;
   updatedAt: string;
   size: number;
+}
+
+interface DocMeta {
+  title: string;
+  slug: string;
+  frontmatter: DocFrontmatter;
+  hasConflict: boolean;
+}
+
+interface CachedDoc {
+  mtimeMs: number;
+  size: number;
+  content: string;
+  meta: DocMeta;
+  /** Lower-cased body with code removed, built lazily for backlink scans. */
+  linkText?: string;
 }
 
 export interface SearchResult {
@@ -57,52 +110,59 @@ export interface SearchResult {
 
 const IGNORED_DIRS = new Set(['.git', 'node_modules', 'assets', '.obsidian', '.trash']);
 
-/**
- * Lightweight zero-dependency YAML frontmatter parser for wiki docs.
- */
-export function parseFrontmatter(content: string): {
-  frontmatter: DocFrontmatter;
-  body: string;
-} {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!match) {
-    return { frontmatter: {}, body: content };
-  }
-
-  const rawYaml = match[1];
-  const body = content.slice(match[0].length);
-  const fm: DocFrontmatter = {};
-
-  for (const line of rawYaml.split(/\r?\n/)) {
-    const kv = line.match(/^\s*([a-zA-Z0-9_-]+)\s*:\s*(.*)\s*$/);
-    if (!kv) continue;
-    const key = kv[1].toLowerCase();
-    let val = kv[2].trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-
-    if (key === 'name') fm.name = val;
-    else if (key === 'description') fm.description = val;
-    else if (key === 'updated') fm.updated = val;
-    else if (key === 'source') fm.source = val;
-    else if (key === 'tags') {
-      const cleaned = val.replace(/^\[/, '').replace(/\]$/, '');
-      fm.tags = cleaned
-        .split(/[,，]/)
-        .map((s) => s.trim().replace(/^["'`]|["'`]$/g, ''))
-        .filter(Boolean);
-    }
-  }
-
-  return { frontmatter: fm, body };
-}
-
 export class WikiService {
   public readonly git: GitService;
+  private readonly docCache = new Map<string, CachedDoc>();
 
   constructor(public readonly wikiDir: string) {
     this.git = new GitService(wikiDir);
+  }
+
+  /**
+   * Read a markdown file through an mtime+size keyed cache, so listing the tree, building
+   * the slug map and scanning backlinks do not each re-read every file from disk.
+   */
+  private loadDoc(fullPath: string): CachedDoc {
+    const stat = fs.statSync(fullPath);
+    const cached = this.docCache.get(fullPath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      return cached;
+    }
+    const content = fs.readFileSync(fullPath, 'utf-8');
+    const entry: CachedDoc = {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      content,
+      meta: this.parseMeta(content, path.basename(fullPath)),
+    };
+    this.docCache.set(fullPath, entry);
+    return entry;
+  }
+
+  private pruneCache(liveFiles: string[]): void {
+    if (this.docCache.size <= liveFiles.length) return;
+    const live = new Set(liveFiles);
+    for (const key of this.docCache.keys()) {
+      if (!live.has(key)) this.docCache.delete(key);
+    }
+  }
+
+  /**
+   * Normalize a path that must name a wiki document: a `.md` file outside hidden
+   * directories (so `.git/` internals can never be read, written or deleted via the API).
+   */
+  normalizeDocPath(relPath: string): string {
+    const normalized = this.normalizeRelPath(relPath);
+    const segments = normalized.split('/');
+    const hidden = segments.some((seg, i) => {
+      if (!seg.startsWith('.')) return false;
+      // A file literally named ".md" is tolerated for backwards compatibility.
+      return !(i === segments.length - 1 && seg.toLowerCase() === '.md');
+    });
+    if (!normalized || hidden || !/\.md$/i.test(normalized)) {
+      throw new WikiError('Only .md documents inside the wiki can be accessed', 400, 'invalid_doc_path');
+    }
+    return normalized;
   }
 
   normalizeRelPath(relPath: string): string {
@@ -140,11 +200,13 @@ ${seedDemo ? `- [[getting-started]] — 跨三端 \`/wiki\` 沉淀、双向内�
       fs.writeFileSync(indexPath, indexContent, 'utf-8');
     }
 
-    if (seedDemo) {
+    // Seed the demo only while creating a brand-new wiki, never on later starts
+    // (otherwise it would come back every time the topics folder is empty).
+    if (seedDemo && created) {
       const demoPath = path.join(this.wikiDir, 'topics', 'getting-started.md');
       const hasAnyTopics = this.collectMarkdownFiles(path.join(this.wikiDir, 'topics')).length > 0;
       if (!hasAnyTopics && !fs.existsSync(demoPath)) {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localDateString();
         const demoContent = `---
 name: getting-started
 description: 跨三端 /wiki 沉淀、[[slug]] 双向内链、CONFLICT 冲突标注、Mermaid 在线改图与一键导出可编辑 Word 的完整用法
@@ -284,32 +346,33 @@ mdtool serve --open
     return { created };
   }
 
-  private detectConflict(body: string): boolean {
-    const withoutCode = body.replace(/```[\s\S]*?```/g, '');
-    return /\[!WARNING\]\s*CONFLICT|\bCONFLICT\s*[:(（]/i.test(withoutCode);
+  private parseMeta(content: string, fallbackName: string): DocMeta {
+    const stem = fallbackName.replace(/\.md$/i, '');
+    const { frontmatter, body } = parseFrontmatter(content);
+    const slug = frontmatter.name?.trim() || stem;
+    const hasConflict = detectConflictMarker(body);
+
+    // Title = first level-1 heading near the top, ignoring "# ..." lines inside code fences
+    let inFence = false;
+    for (const line of body.split(/\r?\n/, 40)) {
+      if (/^\s*(```|~~~)/.test(line)) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const match = line.match(/^#\s+(.+?)\s*#*$/);
+      if (match) {
+        return { title: match[1].trim(), slug, frontmatter, hasConflict };
+      }
+    }
+    return { title: stem, slug, frontmatter, hasConflict };
   }
 
-  private extractMeta(filePath: string, fallbackName: string): {
-    title: string;
-    slug: string;
-    frontmatter: DocFrontmatter;
-    hasConflict: boolean;
-  } {
-    const stem = fallbackName.replace(/\.md$/i, '');
+  private extractMeta(filePath: string, fallbackName: string): DocMeta {
     try {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const { frontmatter, body } = parseFrontmatter(content);
-      const slug = frontmatter.name?.trim() || stem;
-      const hasConflict = this.detectConflict(body);
-      const lines = body.split(/\r?\n/, 25);
-      for (const line of lines) {
-        const match = line.match(/^#\s+(.+)$/);
-        if (match) {
-          return { title: match[1].trim(), slug, frontmatter, hasConflict };
-        }
-      }
-      return { title: stem, slug, frontmatter, hasConflict };
+      return this.loadDoc(filePath).meta;
     } catch {
+      const stem = fallbackName.replace(/\.md$/i, '');
       return { title: stem, slug: stem, frontmatter: {}, hasConflict: false };
     }
   }
@@ -326,8 +389,12 @@ mdtool serve --open
       if (relPath.toLowerCase() === targetLowerPath) continue;
 
       try {
-        const raw = fs.readFileSync(fullPath, 'utf-8');
-        const withoutCode = raw.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '');
+        const cached = this.loadDoc(fullPath);
+        cached.linkText ??= cached.content
+          .replace(/```[\s\S]*?```/g, '')
+          .replace(/`[^`\n]+`/g, '')
+          .toLowerCase();
+        const withoutCode = cached.linkText;
         let matched = false;
 
         // Check [[slug]] references
@@ -342,12 +409,12 @@ mdtool serve --open
         }
 
         // Check standard markdown links to the target .md file
-        if (!matched && withoutCode.toLowerCase().includes(targetLowerPath)) {
+        if (!matched && withoutCode.includes(targetLowerPath)) {
           matched = true;
         }
 
         if (matched) {
-          const meta = this.extractMeta(fullPath, path.basename(relPath));
+          const meta = cached.meta;
           backlinks.push({
             path: relPath,
             slug: meta.slug,
@@ -365,6 +432,7 @@ mdtool serve --open
   getSlugMap(): Record<string, string> {
     const map: Record<string, string> = {};
     const files = this.collectMarkdownFiles(this.wikiDir);
+    this.pruneCache(files);
     for (const fullPath of files) {
       const relPath = path.relative(this.wikiDir, fullPath).replace(/\\/g, '/');
       const stem = path.basename(relPath, '.md');
@@ -432,14 +500,13 @@ mdtool serve --open
   }
 
   readDocument(relPath: string): WikiDocument {
-    const normalized = this.normalizeRelPath(relPath);
+    const normalized = this.normalizeDocPath(relPath);
     const fullPath = this.resolveSafePath(normalized);
     if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
-      throw new Error(`Document not found: ${normalized}`);
+      throw new WikiError(`Document not found: ${normalized}`, 404, 'not_found');
     }
-    const content = fs.readFileSync(fullPath, 'utf-8');
-    const stat = fs.statSync(fullPath);
-    const meta = this.extractMeta(fullPath, path.basename(normalized));
+    const cached = this.loadDoc(fullPath);
+    const { content, meta } = cached;
     return {
       path: normalized,
       slug: meta.slug,
@@ -448,23 +515,57 @@ mdtool serve --open
       hasConflict: meta.hasConflict,
       backlinks: this.getBacklinks(normalized, meta.slug),
       content,
-      updatedAt: stat.mtime.toISOString(),
-      size: stat.size,
+      version: contentVersion(content),
+      updatedAt: new Date(cached.mtimeMs).toISOString(),
+      size: cached.size,
     };
   }
 
+  /**
+   * Create or update a document.
+   * - `createOnly`: fail with 409 `already_exists` instead of replacing an existing file.
+   * - `baseVersion`: the `version` the caller last read; fail with 409 `version_conflict`
+   *   if the file changed on disk since (e.g. an AI agent wrote to it meanwhile).
+   */
   async writeDocument(
     relPath: string,
     content: string,
     commitMessage?: string,
+    options: { createOnly?: boolean; baseVersion?: string } = {},
   ): Promise<{ doc: WikiDocument; committed: boolean; hash?: string }> {
-    let normalized = this.normalizeRelPath(relPath);
-    if (!normalized.toLowerCase().endsWith('.md')) {
-      normalized += '.md';
+    let candidate = this.normalizeRelPath(relPath);
+    if (!candidate.toLowerCase().endsWith('.md')) {
+      candidate += '.md';
     }
+    const normalized = this.normalizeDocPath(candidate);
     const fullPath = this.resolveSafePath(normalized);
+    const exists = fs.existsSync(fullPath);
+
+    if (exists && options.createOnly) {
+      throw new WikiError(`已存在同名笔记：${normalized}`, 409, 'already_exists');
+    }
+    if (exists && options.baseVersion) {
+      const current = fs.readFileSync(fullPath, 'utf-8');
+      if (contentVersion(current) !== options.baseVersion) {
+        throw new WikiError(
+          `${normalized} 在你编辑期间已被其他程序修改`,
+          409,
+          'version_conflict',
+        );
+      }
+    }
+
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-    fs.writeFileSync(fullPath, content, 'utf-8');
+    // Write to a temp file and rename, so a crash mid-write cannot leave a half-written note
+    const tmpPath = `${fullPath}.${process.pid}.${Date.now().toString(36)}.tmp`;
+    try {
+      fs.writeFileSync(tmpPath, content, 'utf-8');
+      fs.renameSync(tmpPath, fullPath);
+    } catch (err) {
+      fs.rmSync(tmpPath, { force: true });
+      throw err;
+    }
+    this.docCache.delete(fullPath);
 
     const doc = this.readDocument(normalized);
     const msg = commitMessage?.trim() || `wiki: 更新 ${doc.title} (${normalized})`;
@@ -477,15 +578,16 @@ mdtool serve --open
   }
 
   async deleteDocument(relPath: string): Promise<void> {
-    const normalized = this.normalizeRelPath(relPath);
-    if (normalized === '_index.md') {
-      throw new Error('Cannot delete _index.md');
+    const normalized = this.normalizeDocPath(relPath);
+    if (normalized.toLowerCase() === '_index.md') {
+      throw new WikiError('Cannot delete _index.md', 400, 'protected_doc');
     }
     const fullPath = this.resolveSafePath(normalized);
-    if (!fs.existsSync(fullPath)) {
-      throw new Error(`Document not found: ${normalized}`);
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      throw new WikiError(`Document not found: ${normalized}`, 404, 'not_found');
     }
     fs.unlinkSync(fullPath);
+    this.docCache.delete(fullPath);
     await this.git.commitAll(`wiki: 删除 ${normalized}`);
   }
 
@@ -516,8 +618,13 @@ mdtool serve --open
 
     for (const fullPath of files) {
       const relPath = path.relative(this.wikiDir, fullPath).replace(/\\/g, '/');
-      const content = fs.readFileSync(fullPath, 'utf-8');
-      const meta = this.extractMeta(fullPath, path.basename(relPath));
+      let content: string;
+      let meta: DocMeta;
+      try {
+        ({ content, meta } = this.loadDoc(fullPath));
+      } catch {
+        continue; // file vanished or is unreadable: skip it instead of failing the search
+      }
       const docTags = (meta.frontmatter.tags || []).map((t) => t.toLowerCase());
 
       if (tagQ && !docTags.includes(tagQ)) {
@@ -589,18 +696,28 @@ mdtool serve --open
 
     if (options?.overwritePath) {
       const normalized = this.normalizeRelPath(options.overwritePath);
-      if (!normalized.startsWith('assets/')) {
-        throw new Error('Asset overwrite path must stay inside assets/');
+      if (!normalized.startsWith('assets/') || !/\.excalidraw\.svg$/i.test(normalized)) {
+        throw new WikiError(
+          'Only .excalidraw.svg files inside assets/ can be overwritten',
+          400,
+          'invalid_asset_path',
+        );
       }
       assetRelPath = normalized;
     } else {
-      const safeSlug = topicSlug.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-') || 'misc';
+      const safeSlug = toSafeSegment(topicSlug, 'misc');
       const isExcalidrawSvg = filename.toLowerCase().endsWith('.excalidraw.svg');
-      const ext = isExcalidrawSvg ? '.excalidraw.svg' : path.extname(filename).toLowerCase() || '.png';
+      const plainExt = path.extname(filename).toLowerCase() || '.png';
+      // Assets are served from the app's own origin: only image types may be stored,
+      // never something a browser would open as a page (.html etc.).
+      if (!isExcalidrawSvg && !ASSET_EXTENSIONS.has(plainExt)) {
+        throw new WikiError(`不支持的图片类型：${plainExt}`, 400, 'invalid_asset_type');
+      }
+      const ext = isExcalidrawSvg ? '.excalidraw.svg' : plainExt;
       const rawBase = isExcalidrawSvg
         ? filename.slice(0, -'.excalidraw.svg'.length)
-        : path.basename(filename, ext);
-      const baseName = rawBase.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 48) || 'diagram';
+        : path.basename(filename, path.extname(filename));
+      const baseName = toSafeSegment(rawBase, 'diagram');
       const finalName = `${baseName}-${Date.now().toString(36)}${ext}`;
       assetRelPath = `assets/${safeSlug}/${finalName}`;
     }

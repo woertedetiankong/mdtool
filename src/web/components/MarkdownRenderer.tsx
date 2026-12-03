@@ -1,5 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import {
@@ -25,10 +33,12 @@ import {
 } from 'lucide-react';
 import { resolveWikiRelativePath } from '../api';
 import type { BacklinkItem } from '../types';
+import { extractOriginMermaidMap } from '../utils/fencedBlocks';
 import {
   parseFrontmatterClient,
   preprocessWikiLinks,
   stripHtmlComments,
+  type TocHeading,
 } from '../utils/markdownMeta';
 import { MermaidBlock } from './MermaidBlock';
 import { SvgBlock } from './SvgBlock';
@@ -47,6 +57,8 @@ interface MarkdownRendererProps {
   onEditSvg?: (blockIndex: number, code: string) => void;
   onEditExcalidrawAsset?: (assetRelPath: string, assetUrl: string) => void;
   onRestoreMermaidFromWhiteboard?: (rawImageSrc: string, originalMermaid: string) => void;
+  /** Reports the rendered H2/H3 headings (with the ids they carry in the DOM) for a table of contents. */
+  onHeadings?: (headings: TocHeading[]) => void;
 }
 
 const ALERT_CONFIG = {
@@ -74,9 +86,13 @@ const CopyCodeButton: React.FC<{ text: string }> = ({ text }) => {
     <button
       className="btn btn-sm code-copy-btn"
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1400);
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1400);
+        } catch {
+          // Clipboard unavailable (e.g. permission denied): leave the button unchanged
+        }
       }}
     >
       {copied ? <Check size={12} /> : <Copy size={12} />}
@@ -84,6 +100,417 @@ const CopyCodeButton: React.FC<{ text: string }> = ({ text }) => {
     </button>
   );
 };
+
+/* ------------------------------------------------------------------------------------------
+ * Tree annotation
+ *
+ * Diagram blocks and headings are numbered by walking the parsed tree once, in document order.
+ * (Counting inside the component render functions instead would depend on how many times React
+ * happens to call them, e.g. twice per render in StrictMode.)
+ * ---------------------------------------------------------------------------------------- */
+
+interface HastNodeLike {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNodeLike[];
+}
+
+function hastText(node: HastNodeLike): string {
+  if (node.type === 'text') return node.value ?? '';
+  return (node.children ?? []).map(hastText).join('');
+}
+
+function codeLanguage(pre: HastNodeLike): string {
+  const code = (pre.children ?? []).find((c) => c.type === 'element' && c.tagName === 'code');
+  const classes = code?.properties?.className;
+  const list = Array.isArray(classes)
+    ? classes.map(String)
+    : typeof classes === 'string'
+      ? [classes]
+      : [];
+  const lang = list.find((c) => c.startsWith('language-'));
+  return lang ? lang.slice('language-'.length).toLowerCase() : '';
+}
+
+function annotateTree(tree: HastNodeLike, headings: TocHeading[]): void {
+  const counters: Record<string, number> = { mermaid: 0, svg: 0 };
+  const visit = (node: HastNodeLike) => {
+    if (node.type === 'element') {
+      if (node.tagName === 'h2' || node.tagName === 'h3') {
+        const id = `md-heading-${headings.length}`;
+        node.properties = { ...node.properties, id };
+        const text = hastText(node).trim();
+        headings.push({ id, level: node.tagName === 'h2' ? 2 : 3, text: text || id });
+      } else if (node.tagName === 'pre') {
+        const lang = codeLanguage(node);
+        if (lang === 'mermaid' || lang === 'svg') {
+          node.properties = { ...node.properties, dataBlockIndex: counters[lang]++ };
+        }
+        return; // nothing to number inside a code block
+      }
+    }
+    for (const child of node.children ?? []) visit(child);
+  };
+  visit(tree);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Element renderers
+ *
+ * These are module-level components (stable identity) that read per-document data from context.
+ * Defining them inline per render would make React treat them as new component types each time
+ * and remount every diagram on every keystroke / state change.
+ * ---------------------------------------------------------------------------------------- */
+
+interface MdContextValue {
+  docPath: string;
+  theme: 'light' | 'dark';
+  slugMap: Record<string, string>;
+  assetVersion: number;
+  originMermaidMap: Record<string, string>;
+  openLightbox: (src: string) => void;
+  onNavigateDoc?: MarkdownRendererProps['onNavigateDoc'];
+  onEditMermaid?: MarkdownRendererProps['onEditMermaid'];
+  onOpenMermaidWhiteboard?: MarkdownRendererProps['onOpenMermaidWhiteboard'];
+  onEditSvg?: MarkdownRendererProps['onEditSvg'];
+  onEditExcalidrawAsset?: MarkdownRendererProps['onEditExcalidrawAsset'];
+  onRestoreMermaidFromWhiteboard?: MarkdownRendererProps['onRestoreMermaidFromWhiteboard'];
+}
+
+const MdContext = createContext<MdContextValue | null>(null);
+
+function useMd(): MdContextValue {
+  const value = useContext(MdContext);
+  if (!value) throw new Error('Markdown element rendered outside MarkdownRenderer');
+  return value;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function MdAnchor({
+  href,
+  children,
+  node: _node,
+  ...props
+}: React.JSX.IntrinsicElements['a'] & ExtraProps) {
+  const { docPath, slugMap, onNavigateDoc } = useMd();
+
+  if (href && href.startsWith('wikilink:')) {
+    const slug = safeDecode(href.slice('wikilink:'.length));
+    const targetPath = slugMap[slug.toLowerCase()];
+    if (targetPath && onNavigateDoc) {
+      return (
+        <a
+          href={`#${targetPath}`}
+          className="wikilink-pill"
+          title={`跳转到词条：${targetPath}`}
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigateDoc(targetPath);
+          }}
+        >
+          <Link2 size={12} />
+          <span>{children}</span>
+        </a>
+      );
+    }
+    return (
+      <span
+        className="wikilink-pill wikilink-broken"
+        title={`未找到词条「${slug}」，可通过 /wiki 创建或 /wiki organize 整理`}
+      >
+        <Link2 size={12} />
+        <span>{children}</span>
+      </span>
+    );
+  }
+
+  if (href && /\.md(#.*)?$/i.test(href) && !/^https?:/i.test(href) && onNavigateDoc) {
+    const resolved = resolveWikiRelativePath(docPath, safeDecode(href));
+    return (
+      <a
+        href={`#${resolved}`}
+        onClick={(e) => {
+          e.preventDefault();
+          onNavigateDoc(resolved);
+        }}
+        {...props}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  if (href && href.startsWith('#')) {
+    // In-page anchor: stay in this tab
+    return (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    );
+  }
+
+  return (
+    <a href={href} target="_blank" rel="noreferrer" {...props}>
+      {children}
+    </a>
+  );
+}
+
+function MdH2({ children, node: _node, ...props }: React.JSX.IntrinsicElements['h2'] & ExtraProps) {
+  return <h2 {...props}>{children}</h2>;
+}
+
+function MdH3({ children, node: _node, ...props }: React.JSX.IntrinsicElements['h3'] & ExtraProps) {
+  return <h3 {...props}>{children}</h3>;
+}
+
+function MdParagraph({ children, node, ...props }: React.JSX.IntrinsicElements['p'] & ExtraProps) {
+  const firstChild = node?.children?.[0];
+  if (
+    node?.children?.length === 1 &&
+    firstChild &&
+    firstChild.type === 'element' &&
+    firstChild.tagName === 'img' &&
+    typeof firstChild.properties?.src === 'string' &&
+    /\.excalidraw\.svg(\?.*)?$/i.test(firstChild.properties.src)
+  ) {
+    return <>{children}</>;
+  }
+  return <p {...props}>{children}</p>;
+}
+
+function MdImage({
+  src,
+  alt,
+  node: _node,
+  ...props
+}: React.JSX.IntrinsicElements['img'] & ExtraProps) {
+  const {
+    docPath,
+    assetVersion,
+    originMermaidMap,
+    openLightbox,
+    onEditExcalidrawAsset,
+    onRestoreMermaidFromWhiteboard,
+  } = useMd();
+
+  const rawSrc = typeof src === 'string' ? src : '';
+  let resolvedSrc = rawSrc;
+  let assetRelPath = '';
+
+  if (resolvedSrc && !/^(https?:|data:|\/wiki-assets\/)/i.test(resolvedSrc)) {
+    assetRelPath = resolveWikiRelativePath(docPath, safeDecode(resolvedSrc));
+    resolvedSrc = `/wiki-assets/${assetRelPath.split('/').map(encodeURIComponent).join('/')}`;
+  } else if (resolvedSrc.startsWith('/wiki-assets/')) {
+    assetRelPath = safeDecode(resolvedSrc.slice('/wiki-assets/'.length).split('?')[0]);
+  }
+
+  const isExcalidraw = /\.excalidraw\.svg(\?.*)?$/i.test(rawSrc);
+  if (isExcalidraw && assetRelPath) {
+    const displayUrl = assetVersion
+      ? `${resolvedSrc}${resolvedSrc.includes('?') ? '&' : '?'}v=${assetVersion}`
+      : resolvedSrc;
+    // The parser percent-encodes non-ASCII paths; the map is keyed by the text as written
+    const originKey = rawSrc in originMermaidMap ? rawSrc : safeDecode(rawSrc);
+    const originMermaid = originMermaidMap[originKey];
+
+    return (
+      <div className="mermaid-card">
+        <div className="mermaid-toolbar">
+          <span className="mermaid-toolbar-title">
+            Excalidraw 白板图{alt && alt !== 'Excalidraw 白板图' ? ` · ${alt}` : ''}
+          </span>
+          <div className="mermaid-toolbar-actions">
+            {onEditExcalidrawAsset && (
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => onEditExcalidrawAsset(assetRelPath, resolvedSrc)}
+                title="在 Excalidraw 白板中打开并继续拖拽编辑"
+              >
+                <PenTool size={12} />
+                <span>白板继续编辑</span>
+              </button>
+            )}
+            {originMermaid && onRestoreMermaidFromWhiteboard && (
+              <button
+                className="btn btn-sm"
+                onClick={() =>
+                  onRestoreMermaidFromWhiteboard(originKey, originMermaid)
+                }
+                title="一键还原为转换前的原始 Mermaid 流程图"
+              >
+                <RotateCcw size={12} />
+                <span>还原 Mermaid</span>
+              </button>
+            )}
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => openLightbox(displayUrl)}
+              title="高清放大预览（支持自由缩放与滚动）"
+            >
+              <Maximize2 size={13} />
+            </button>
+            <a
+              className="btn btn-sm btn-ghost"
+              href={displayUrl}
+              download={assetRelPath.split('/').pop() || 'whiteboard.excalidraw.svg'}
+              title="下载 .excalidraw.svg 源文件"
+            >
+              <Download size={13} />
+            </a>
+          </div>
+        </div>
+        <div
+          className="mermaid-canvas svg-native-canvas"
+          onClick={() => openLightbox(displayUrl)}
+          title="点击打开高清缩放预览"
+        >
+          <img
+            src={displayUrl}
+            alt={alt || 'Excalidraw 白板图'}
+            style={{
+              margin: 0,
+              border: 'none',
+              width: 'auto',
+              maxWidth: '100%',
+              maxHeight: 760,
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <img src={resolvedSrc} alt={alt || ''} onClick={() => openLightbox(resolvedSrc)} {...props} />
+  );
+}
+
+function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & ExtraProps) {
+  const childArray = React.Children.toArray(children).filter(
+    (c) => !(typeof c === 'string' && c.trim() === ''),
+  );
+  const firstEl = childArray[0];
+
+  if (
+    React.isValidElement<{ children?: React.ReactNode }>(firstEl) &&
+    (firstEl.type === 'p' || typeof firstEl.type === 'function')
+  ) {
+    const pChildren = React.Children.toArray(firstEl.props.children);
+    const firstLeaf = pChildren[0];
+
+    if (typeof firstLeaf === 'string') {
+      const newlineIdx = firstLeaf.indexOf('\n');
+      const firstLine = newlineIdx >= 0 ? firstLeaf.slice(0, newlineIdx) : firstLeaf;
+      const restOfLeaf = newlineIdx >= 0 ? firstLeaf.slice(newlineIdx + 1) : '';
+      const match = firstLine.trim().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i);
+
+      if (match) {
+        const type = match[1].toUpperCase() as AlertType;
+        const customTitle = match[2]?.trim();
+        const cfg = ALERT_CONFIG[type];
+        const Icon = cfg.icon;
+
+        const remainingPChildren = [
+          ...(restOfLeaf ? [restOfLeaf] : []),
+          ...pChildren.slice(1),
+        ];
+        const restBlocks = childArray.slice(1);
+        const hasRemainingInFirstP = remainingPChildren.some(
+          (n) => !(typeof n === 'string' && n.trim() === ''),
+        );
+
+        return (
+          <div className={`md-alert ${cfg.cls}`}>
+            <div className="md-alert-title">
+              <Icon size={15} />
+              <span>{customTitle || cfg.label}</span>
+            </div>
+            {(hasRemainingInFirstP || restBlocks.length > 0) && (
+              <div className="md-alert-body">
+                {hasRemainingInFirstP && <p>{remainingPChildren}</p>}
+                {restBlocks}
+              </div>
+            )}
+          </div>
+        );
+      }
+    }
+  }
+
+  return <blockquote>{children}</blockquote>;
+}
+
+function MdPre({ children, node }: React.JSX.IntrinsicElements['pre'] & ExtraProps) {
+  const { theme, onEditMermaid, onOpenMermaidWhiteboard, onEditSvg } = useMd();
+  const child = React.Children.toArray(children)[0];
+  if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child)) {
+    const cls = child.props.className || '';
+    const rawCode = extractNodeText(child.props.children).replace(/\n$/, '');
+    const blockIndex = Number(node?.properties?.dataBlockIndex);
+    const hasIndex = Number.isInteger(blockIndex) && blockIndex >= 0;
+
+    if (cls.includes('language-mermaid')) {
+      return (
+        <MermaidBlock
+          code={rawCode}
+          theme={theme}
+          onEdit={onEditMermaid && hasIndex ? () => onEditMermaid(blockIndex, rawCode) : undefined}
+          onOpenWhiteboard={
+            onOpenMermaidWhiteboard && hasIndex
+              ? () => onOpenMermaidWhiteboard(blockIndex, rawCode)
+              : undefined
+          }
+        />
+      );
+    }
+
+    if (cls.includes('language-svg') && /<svg[\s>]/i.test(rawCode)) {
+      return (
+        <SvgBlock
+          code={rawCode}
+          onEdit={onEditSvg && hasIndex ? () => onEditSvg(blockIndex, rawCode) : undefined}
+        />
+      );
+    }
+
+    return (
+      <div className="code-block-wrap">
+        <CopyCodeButton text={rawCode} />
+        <pre>{children}</pre>
+      </div>
+    );
+  }
+  return <pre>{children}</pre>;
+}
+
+const MD_COMPONENTS: Components = {
+  a: MdAnchor,
+  h2: MdH2,
+  h3: MdH3,
+  p: MdParagraph,
+  img: MdImage,
+  blockquote: MdBlockquote,
+  pre: MdPre,
+};
+
+const REMARK_PLUGINS = [remarkGfm];
+
+/** Keep `wikilink:` and inline `data:image/...` sources, sanitize everything else (javascript: etc.). */
+function mdUrlTransform(url: string, key: string): string {
+  if (url.startsWith('wikilink:')) return url;
+  if (key === 'src' && /^data:image\/(png|jpe?g|gif|webp|bmp);/i.test(url)) return url;
+  return defaultUrlTransform(url);
+}
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
@@ -99,6 +526,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   onEditSvg,
   onEditExcalidrawAsset,
   onRestoreMermaidFromWhiteboard,
+  onHeadings,
 }) => {
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState<number>(1);
@@ -106,29 +534,16 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   const [lightboxMaximized, setLightboxMaximized] = useState<boolean>(false);
   const [lightboxNaturalWidth, setLightboxNaturalWidth] = useState<number>(0);
 
-  const openLightbox = (src: string) => {
+  const openLightbox = useCallback((src: string) => {
     setLightboxSrc(src);
     setLightboxZoom(1);
     setLightboxFit(false);
     setLightboxMaximized(false);
     setLightboxNaturalWidth(0);
-  };
+  }, []);
 
   // Map excalidraw image raw src -> embedded original Mermaid source for 1-click restore
-  const originMermaidMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    const regex =
-      /!\[[^\]]*\]\(([^)]+\.excalidraw\.svg(?:\?[^)]*)?)\)\s*\r?\n<!--\s*mdtool-origin-mermaid:([A-Za-z0-9+/=]+)\s*-->/gi;
-    let m: RegExpExecArray | null;
-    while ((m = regex.exec(content)) !== null) {
-      try {
-        map[m[1]] = fromBase64Utf8(m[2]);
-      } catch {
-        // ignore invalid base64
-      }
-    }
-    return map;
-  }, [content]);
+  const originMermaidMap = useMemo(() => extractOriginMermaidMap(content), [content]);
 
   const { frontmatter, processedBody } = useMemo(() => {
     const parsed = parseFrontmatterClient(content);
@@ -145,87 +560,51 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       (frontmatter.tags && frontmatter.tags.length > 0),
   );
 
-  // Extract ordered mermaid & svg blocks from raw markdown so clicking edit targets the exact occurrence
-  const mermaidBlocks = useMemo(() => {
-    const blocks: string[] = [];
-    const regex = /```mermaid[^\n]*\r?\n([\s\S]*?)```/gi;
-    let m: RegExpExecArray | null;
-    while ((m = regex.exec(content)) !== null) {
-      blocks.push(m[1].trim());
-    }
-    return blocks;
-  }, [content]);
+  // Headings found by the last parse; reported to the parent after render
+  const headingsRef = useRef<TocHeading[]>([]);
+  const rehypePlugins = useMemo(() => {
+    const rehypeAnnotate = () => (tree: unknown) => {
+      const headings: TocHeading[] = [];
+      annotateTree(tree as HastNodeLike, headings);
+      headingsRef.current = headings;
+    };
+    return [rehypeAnnotate, rehypeHighlight];
+  }, []);
 
-  const svgBlocks = useMemo(() => {
-    const blocks: string[] = [];
-    const regex = /```svg[^\n]*\r?\n([\s\S]*?)```/gi;
-    let m: RegExpExecArray | null;
-    while ((m = regex.exec(content)) !== null) {
-      blocks.push(m[1].trim());
-    }
-    return blocks;
-  }, [content]);
+  useEffect(() => {
+    onHeadings?.(headingsRef.current);
+  }, [processedBody, onHeadings]);
 
-  let mermaidRenderCursor = 0;
-  let svgRenderCursor = 0;
-  let headingRenderCursor = 0;
-
-  const renderAnchor = ({
-    href,
-    children,
-    ...props
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { children?: React.ReactNode }) => {
-    if (href && href.startsWith('wikilink:')) {
-      const slug = decodeURIComponent(href.slice('wikilink:'.length));
-      const targetPath = slugMap[slug.toLowerCase()];
-      if (targetPath && onNavigateDoc) {
-        return (
-          <a
-            href={`#${targetPath}`}
-            className="wikilink-pill"
-            title={`跳转到词条：${targetPath}`}
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigateDoc(targetPath);
-            }}
-          >
-            <Link2 size={12} />
-            <span>{children}</span>
-          </a>
-        );
-      }
-      return (
-        <span
-          className="wikilink-pill wikilink-broken"
-          title={`未找到词条「${slug}」，可通过 /wiki 创建或 /wiki organize 整理`}
-        >
-          <Link2 size={12} />
-          <span>{children}</span>
-        </span>
-      );
-    }
-
-    if (href && /\.md(#.*)?$/i.test(href) && !/^https?:/i.test(href) && onNavigateDoc) {
-      const resolved = resolveWikiRelativePath(docPath, href);
-      return (
-        <a
-          href={`#${resolved}`}
-          onClick={(e) => {
-            e.preventDefault();
-            onNavigateDoc(resolved);
-          }}
-          {...props}
-        >
-          {children}
-        </a>
-      );
-    }
-    return (
-      <a href={href} target="_blank" rel="noreferrer" {...props}>
-        {children}
-      </a>
-    );
-  };
+  const mdContext = useMemo<MdContextValue>(
+    () => ({
+      docPath,
+      theme,
+      slugMap,
+      assetVersion,
+      originMermaidMap,
+      openLightbox,
+      onNavigateDoc,
+      onEditMermaid,
+      onOpenMermaidWhiteboard,
+      onEditSvg,
+      onEditExcalidrawAsset,
+      onRestoreMermaidFromWhiteboard,
+    }),
+    [
+      docPath,
+      theme,
+      slugMap,
+      assetVersion,
+      originMermaidMap,
+      openLightbox,
+      onNavigateDoc,
+      onEditMermaid,
+      onOpenMermaidWhiteboard,
+      onEditSvg,
+      onEditExcalidrawAsset,
+      onRestoreMermaidFromWhiteboard,
+    ],
+  );
 
   return (
     <>
@@ -264,241 +643,16 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       )}
 
       <article className="markdown-body">
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={[rehypeHighlight]}
-          urlTransform={(url) => {
-            if (url.startsWith('wikilink:')) return url;
-            return url;
-          }}
-          components={{
-            a: renderAnchor,
-            h2({ children, ...props }) {
-              const id = `md-heading-${headingRenderCursor++}`;
-              return (
-                <h2 id={id} {...props}>
-                  {children}
-                </h2>
-              );
-            },
-            h3({ children, ...props }) {
-              const id = `md-heading-${headingRenderCursor++}`;
-              return (
-                <h3 id={id} {...props}>
-                  {children}
-                </h3>
-              );
-            },
-            p({ children, node, ...props }) {
-              const firstChild = node?.children?.[0];
-              if (
-                node?.children?.length === 1 &&
-                firstChild &&
-                firstChild.type === 'element' &&
-                firstChild.tagName === 'img' &&
-                typeof firstChild.properties?.src === 'string' &&
-                /\.excalidraw\.svg(\?.*)?$/i.test(firstChild.properties.src)
-              ) {
-                return <>{children}</>;
-              }
-              return <p {...props}>{children}</p>;
-            },
-            img({ src, alt, ...props }) {
-              const rawSrc = src || '';
-              let resolvedSrc = rawSrc;
-              let assetRelPath = '';
-
-              if (resolvedSrc && !/^(https?:|data:|\/wiki-assets\/)/i.test(resolvedSrc)) {
-                assetRelPath = resolveWikiRelativePath(docPath, resolvedSrc);
-                resolvedSrc = `/wiki-assets/${assetRelPath}`;
-              } else if (resolvedSrc.startsWith('/wiki-assets/')) {
-                assetRelPath = resolvedSrc.slice('/wiki-assets/'.length).split('?')[0];
-              }
-
-              const isExcalidraw = /\.excalidraw\.svg(\?.*)?$/i.test(rawSrc);
-              if (isExcalidraw && assetRelPath) {
-                const displayUrl = assetVersion
-                  ? `${resolvedSrc}${resolvedSrc.includes('?') ? '&' : '?'}v=${assetVersion}`
-                  : resolvedSrc;
-                const originMermaid = originMermaidMap[rawSrc];
-
-                return (
-                  <div className="mermaid-card">
-                    <div className="mermaid-toolbar">
-                      <span className="mermaid-toolbar-title">
-                        Excalidraw 白板图{alt && alt !== 'Excalidraw 白板图' ? ` · ${alt}` : ''}
-                      </span>
-                      <div className="mermaid-toolbar-actions">
-                        {onEditExcalidrawAsset && (
-                          <button
-                            className="btn btn-sm btn-primary"
-                            onClick={() => onEditExcalidrawAsset(assetRelPath, resolvedSrc)}
-                            title="在 Excalidraw 白板中打开并继续拖拽编辑"
-                          >
-                            <PenTool size={12} />
-                            <span>白板继续编辑</span>
-                          </button>
-                        )}
-                        {originMermaid && onRestoreMermaidFromWhiteboard && (
-                          <button
-                            className="btn btn-sm"
-                            onClick={() =>
-                              onRestoreMermaidFromWhiteboard(rawSrc, originMermaid)
-                            }
-                            title="一键还原为转换前的原始 Mermaid 流程图"
-                          >
-                            <RotateCcw size={12} />
-                            <span>还原 Mermaid</span>
-                          </button>
-                        )}
-                        <button
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => openLightbox(displayUrl)}
-                          title="高清放大预览（支持自由缩放与滚动）"
-                        >
-                          <Maximize2 size={13} />
-                        </button>
-                        <a
-                          className="btn btn-sm btn-ghost"
-                          href={displayUrl}
-                          download={assetRelPath.split('/').pop() || 'whiteboard.excalidraw.svg'}
-                          title="下载 .excalidraw.svg 源文件"
-                        >
-                          <Download size={13} />
-                        </a>
-                      </div>
-                    </div>
-                    <div
-                      className="mermaid-canvas svg-native-canvas"
-                      onClick={() => openLightbox(displayUrl)}
-                      title="点击打开高清缩放预览"
-                    >
-                      <img
-                        src={displayUrl}
-                        alt={alt || 'Excalidraw 白板图'}
-                        style={{
-                          margin: 0,
-                          border: 'none',
-                          width: 'auto',
-                          maxWidth: '100%',
-                          maxHeight: 760,
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <img
-                  src={resolvedSrc}
-                  alt={alt || ''}
-                  onClick={() => openLightbox(resolvedSrc)}
-                  {...props}
-                />
-              );
-            },
-            blockquote({ children }) {
-              const childArray = React.Children.toArray(children).filter(
-                (c) => !(typeof c === 'string' && c.trim() === ''),
-              );
-              const firstEl = childArray[0];
-
-              if (
-                React.isValidElement<{ children?: React.ReactNode }>(firstEl) &&
-                (firstEl.type === 'p' || typeof firstEl.type === 'function')
-              ) {
-                const pChildren = React.Children.toArray(firstEl.props.children);
-                const firstLeaf = pChildren[0];
-
-                if (typeof firstLeaf === 'string') {
-                  const newlineIdx = firstLeaf.indexOf('\n');
-                  const firstLine = newlineIdx >= 0 ? firstLeaf.slice(0, newlineIdx) : firstLeaf;
-                  const restOfLeaf = newlineIdx >= 0 ? firstLeaf.slice(newlineIdx + 1) : '';
-                  const match = firstLine.trim().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i);
-
-                  if (match) {
-                    const type = match[1].toUpperCase() as AlertType;
-                    const customTitle = match[2]?.trim();
-                    const cfg = ALERT_CONFIG[type];
-                    const Icon = cfg.icon;
-
-                    const remainingPChildren = [
-                      ...(restOfLeaf ? [restOfLeaf] : []),
-                      ...pChildren.slice(1),
-                    ];
-                    const restBlocks = childArray.slice(1);
-                    const hasRemainingInFirstP = remainingPChildren.some(
-                      (n) => !(typeof n === 'string' && n.trim() === ''),
-                    );
-
-                    return (
-                      <div className={`md-alert ${cfg.cls}`}>
-                        <div className="md-alert-title">
-                          <Icon size={15} />
-                          <span>{customTitle || cfg.label}</span>
-                        </div>
-                        {(hasRemainingInFirstP || restBlocks.length > 0) && (
-                          <div className="md-alert-body">
-                            {hasRemainingInFirstP && <p>{remainingPChildren}</p>}
-                            {restBlocks}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-                }
-              }
-
-              return <blockquote>{children}</blockquote>;
-            },
-            pre({ children }) {
-              const child = React.Children.toArray(children)[0];
-              if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child)) {
-                const cls = child.props.className || '';
-                const rawCode = extractNodeText(child.props.children).replace(/\n$/, '');
-
-                if (cls.includes('language-mermaid')) {
-                  const idx = mermaidRenderCursor++;
-                  const matchedCode = mermaidBlocks[idx] ?? rawCode;
-                  return (
-                    <MermaidBlock
-                      code={matchedCode}
-                      theme={theme}
-                      onEdit={onEditMermaid ? () => onEditMermaid(idx, matchedCode) : undefined}
-                      onOpenWhiteboard={
-                        onOpenMermaidWhiteboard
-                          ? () => onOpenMermaidWhiteboard(idx, matchedCode)
-                          : undefined
-                      }
-                    />
-                  );
-                }
-
-                if (cls.includes('language-svg') && /<svg[\s>]/i.test(rawCode)) {
-                  const idx = svgRenderCursor++;
-                  const matchedCode = svgBlocks[idx] ?? rawCode;
-                  return (
-                    <SvgBlock
-                      code={matchedCode}
-                      onEdit={onEditSvg ? () => onEditSvg(idx, matchedCode) : undefined}
-                    />
-                  );
-                }
-
-                return (
-                  <div className="code-block-wrap">
-                    <CopyCodeButton text={rawCode} />
-                    <pre>{children}</pre>
-                  </div>
-                );
-              }
-              return <pre>{children}</pre>;
-            },
-          }}
-        >
-          {processedBody}
-        </ReactMarkdown>
+        <MdContext.Provider value={mdContext}>
+          <ReactMarkdown
+            remarkPlugins={REMARK_PLUGINS}
+            rehypePlugins={rehypePlugins}
+            urlTransform={mdUrlTransform}
+            components={MD_COMPONENTS}
+          >
+            {processedBody}
+          </ReactMarkdown>
+        </MdContext.Provider>
       </article>
 
       {backlinks.length > 0 && onNavigateDoc && (
@@ -641,80 +795,3 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     </>
   );
 };
-
-function toBase64Utf8(str: string): string {
-  const bytes = new TextEncoder().encode(str);
-  let binary = '';
-  bytes.forEach((b) => {
-    binary += String.fromCharCode(b);
-  });
-  return btoa(binary);
-}
-
-function fromBase64Utf8(b64: string): string {
-  const binary = atob(b64);
-  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
-}
-
-/**
- * Replace the N-th fenced mermaid code block in a markdown document.
- */
-export function replaceMermaidBlock(markdown: string, targetIndex: number, newCode: string): string {
-  let current = 0;
-  return markdown.replace(/(```mermaid[^\n]*\r?\n)([\s\S]*?)(```)/gi, (full, open, _body, close) => {
-    const idx = current++;
-    if (idx !== targetIndex) return full;
-    return `${open}${newCode.trim()}\n${close}`;
-  });
-}
-
-/**
- * Replace or append after the N-th fenced mermaid code block in a markdown document.
- * When replacing, stores the original Mermaid source in an invisible HTML comment so users can 1-click restore anytime.
- */
-export function updateMermaidWithWhiteboard(
-  markdown: string,
-  targetIndex: number,
-  imageMarkdown: string,
-  replaceBlock: boolean,
-): string {
-  let current = 0;
-  return markdown.replace(/(```mermaid[^\n]*\r?\n([\s\S]*?)```)/gi, (full, _whole, body: string) => {
-    const idx = current++;
-    if (idx !== targetIndex) return full;
-    if (!replaceBlock) {
-      return `${full}\n\n${imageMarkdown}`;
-    }
-    const encoded = toBase64Utf8(body.trim());
-    return `${imageMarkdown}\n<!-- mdtool-origin-mermaid:${encoded} -->`;
-  });
-}
-
-/**
- * Restore the original Mermaid code block from a whiteboard image + hidden origin comment.
- */
-export function restoreMermaidFromWhiteboard(
-  markdown: string,
-  rawImageSrc: string,
-  originalMermaid: string,
-): string {
-  const escapedSrc = rawImageSrc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(
-    `!\\[[^\\]]*\\]\\(${escapedSrc}\\)\\s*\\r?\\n<!--\\s*mdtool-origin-mermaid:[A-Za-z0-9+/=]+\\s*-->`,
-    'i',
-  );
-  return markdown.replace(pattern, `\`\`\`mermaid\n${originalMermaid.trim()}\n\`\`\``);
-}
-
-/**
- * Replace the N-th fenced svg code block in a markdown document.
- */
-export function replaceSvgBlock(markdown: string, targetIndex: number, newCode: string): string {
-  let current = 0;
-  return markdown.replace(/(```svg[^\n]*\r?\n)([\s\S]*?)(```)/gi, (full, open, _body, close) => {
-    const idx = current++;
-    if (idx !== targetIndex) return full;
-    return `${open}${newCode.trim()}\n${close}`;
-  });
-}

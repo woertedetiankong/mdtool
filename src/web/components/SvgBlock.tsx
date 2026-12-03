@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import DOMPurify from 'dompurify';
 import { Check, Copy, Download, Maximize2, Minimize2, Pencil, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface SvgBlockProps {
@@ -8,14 +9,17 @@ interface SvgBlockProps {
 }
 
 /**
- * Strip unsafe script/event handler content while keeping pure vector SVG elements intact.
+ * Reduce an SVG snippet to plain vector content before it is injected into the page.
+ *
+ * SVG code blocks come from notes that an AI may have distilled out of arbitrary web pages, so
+ * this must be a real HTML sanitizer (DOMPurify's SVG profile), not pattern matching: scripts,
+ * event handlers, <foreignObject>/<iframe> and javascript: links are all removed.
  */
 export function sanitizeSvgCode(raw: string): string {
-  return raw
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/javascript:/gi, '')
-    .trim();
+  return DOMPurify.sanitize(raw, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['foreignObject', 'script', 'iframe'],
+  }).trim();
 }
 
 function parseSvgWidth(svgStr: string): number {
@@ -55,9 +59,13 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
   }, [zoomOpen]);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable: nothing to do
+    }
   };
 
   const handleDownload = () => {

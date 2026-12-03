@@ -1,5 +1,4 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import mermaid from 'mermaid';
 import {
   Check,
   Copy,
@@ -22,7 +21,47 @@ interface MermaidBlockProps {
   compact?: boolean;
 }
 
+type MermaidApi = (typeof import('mermaid'))['default'];
+
+let mermaidPromise: Promise<MermaidApi> | null = null;
 let lastInitTheme: string | null = null;
+
+/** Load mermaid on first use so it stays out of the initial bundle. */
+export function loadMermaid(): Promise<MermaidApi> {
+  mermaidPromise ??= import('mermaid').then((m) => m.default);
+  mermaidPromise.catch(() => {
+    mermaidPromise = null; // allow a retry after a failed chunk load
+  });
+  return mermaidPromise;
+}
+
+/** Force the next on-screen render to re-apply its theme (call after initializing mermaid elsewhere). */
+export function resetMermaidInit(): void {
+  lastInitTheme = null;
+}
+
+/**
+ * Shared mermaid settings. `securityLevel: 'strict'` keeps diagram source (which may come from
+ * notes distilled out of web pages) from attaching click handlers or raw HTML.
+ */
+export function buildMermaidConfig(theme: 'light' | 'dark', fontFamily: string) {
+  return {
+    startOnLoad: false,
+    securityLevel: 'strict' as const,
+    theme: 'base' as const,
+    look: 'classic' as const,
+    htmlLabels: false,
+    themeVariables: getModernMermaidThemeVars(theme),
+    flowchart: {
+      htmlLabels: false,
+      curve: 'basis' as const,
+      nodeSpacing: 46,
+      rankSpacing: 52,
+      padding: 16,
+    },
+    fontFamily,
+  };
+}
 
 export function getModernMermaidThemeVars(theme: 'light' | 'dark') {
   if (theme === 'dark') {
@@ -74,24 +113,11 @@ export function getModernMermaidThemeVars(theme: 'light' | 'dark') {
   };
 }
 
-export function ensureMermaidInit(theme: 'light' | 'dark'): void {
+export function ensureMermaidInit(mermaid: MermaidApi, theme: 'light' | 'dark'): void {
   if (lastInitTheme === theme) return;
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'loose',
-    theme: 'base',
-    look: 'classic',
-    htmlLabels: false,
-    themeVariables: getModernMermaidThemeVars(theme),
-    flowchart: {
-      htmlLabels: false,
-      curve: 'basis',
-      nodeSpacing: 46,
-      rankSpacing: 52,
-      padding: 16,
-    },
-    fontFamily: 'PingFang SC, Microsoft YaHei, Segoe UI, sans-serif',
-  });
+  mermaid.initialize(
+    buildMermaidConfig(theme, 'PingFang SC, Microsoft YaHei, Segoe UI, sans-serif'),
+  );
   lastInitTheme = theme;
 }
 
@@ -136,7 +162,9 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
 
     const render = async () => {
       try {
-        ensureMermaidInit(theme);
+        const mermaid = await loadMermaid();
+        if (cancelled) return;
+        ensureMermaidInit(mermaid, theme);
         const renderId = `mmd-${reactId}-${Date.now().toString(36)}`;
         const result = await mermaid.render(renderId, code.trim());
         if (!cancelled) {
@@ -172,9 +200,13 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
   const isWideDiagram = naturalWidth > 960;
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable: nothing to do
+    }
   };
 
   const handleDownloadSvg = () => {

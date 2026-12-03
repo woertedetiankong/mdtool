@@ -9,7 +9,7 @@ import {
   Save,
   X,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, isApiError } from '../api';
 import type { TreeNode, WikiStats } from '../types';
 
 interface WikiDirModalProps {
@@ -117,11 +117,20 @@ export const WikiDirModal: React.FC<WikiDirModalProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const res = await api.changeWikiDir({
-        wikiDir: trimmed,
-        migrateExisting,
-        syncSkills: true,
-      });
+      const params = { wikiDir: trimmed, migrateExisting, syncSkills: true };
+      let res;
+      try {
+        res = await api.changeWikiDir(params);
+      } catch (err) {
+        // The folder already has content and is not an MDTool wiki. Every save commits
+        // everything in the wiki folder to Git, so make the user confirm that explicitly.
+        if (!isApiError(err, 'non_empty_dir')) throw err;
+        const ok = window.confirm(
+          `${err.message}。\n\n继续的话，MDTool 会在该目录初始化知识库，并且之后每次保存都会把这个目录里的所有文件一起提交到 Git。\n\n建议改为在其中新建一个空的子文件夹。仍要使用这个目录吗？`,
+        );
+        if (!ok) return;
+        res = await api.changeWikiDir({ ...params, confirmNonEmpty: true });
+      }
       onChanged(res);
       onClose();
     } catch (err) {

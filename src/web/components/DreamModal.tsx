@@ -87,11 +87,24 @@ export const DreamModal: React.FC<DreamModalProps> = ({
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   const handleCopyOrganize = async () => {
-    await navigator.clipboard.writeText('/wiki organize');
+    try {
+      await navigator.clipboard.writeText('/wiki organize');
+    } catch {
+      onNotify('复制失败，请手动输入 /wiki organize');
+      return;
+    }
     setCopiedCmd(true);
     onNotify('已复制 /wiki organize，直接粘到 Antigravity / Claude Code / Codex 即可免费整理');
     setTimeout(() => setCopiedCmd(false), 1800);
   };
+
+  // An analysis costs time and tokens: a stray click on the backdrop must not discard it
+  const handleBackdropClick = () => {
+    if (running || applying || proposal) return;
+    onClose();
+  };
+
+  const someMergeUnchecked = Boolean(proposal?.merges.some((_m, i) => !selectedMerges[i]));
 
   const handleSaveConfigOnly = async () => {
     setError(null);
@@ -174,7 +187,7 @@ export const DreamModal: React.FC<DreamModalProps> = ({
     (proposal?.newIndexContent && applyIndex ? 1 : 0);
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={handleBackdropClick}>
       <div
         className="modal-box"
         style={{ maxWidth: 680 }}
@@ -330,13 +343,31 @@ export const DreamModal: React.FC<DreamModalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 650, fontSize: 13.5 }}>
                   <CheckCircle2 size={15} style={{ color: 'var(--success)' }} />
                   <span>
-                    整理分析完成（扫描 {proposal.docsScanned} 篇 · 模型 {proposal.modelUsed}）
+                    整理分析完成（扫描 {proposal.docsScanned}
+                    {proposal.docsTotal && proposal.docsTotal > proposal.docsScanned
+                      ? ` / ${proposal.docsTotal}`
+                      : ''}{' '}
+                    篇 · 模型 {proposal.modelUsed}）
                   </span>
                 </div>
                 <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                   {proposal.summary}
                 </p>
               </div>
+
+              {proposal.warnings && proposal.warnings.length > 0 && (
+                <div className="md-alert alert-note" style={{ margin: 0 }}>
+                  <div className="md-alert-title">
+                    <AlertTriangle size={14} />
+                    <span>本次整理的范围说明</span>
+                  </div>
+                  <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12.5 }}>
+                    {proposal.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {proposal.conflictsFound.length > 0 && (
                 <div className="md-alert alert-warning" style={{ margin: 0 }}>
@@ -421,6 +452,11 @@ export const DreamModal: React.FC<DreamModalProps> = ({
                     <div style={{ fontSize: 13, fontWeight: 600 }}>
                       同步重建根目录 <code>_index.md</code> 分类导航地图
                     </div>
+                    {someMergeUnchecked && applyIndex && (
+                      <div style={{ fontSize: 12, color: 'var(--warning)', marginTop: 2 }}>
+                        新索引是按「全部合并建议都应用」生成的；你取消了部分合并，建议同时取消本项，以免索引出现死链或漏掉词条。
+                      </div>
+                    )}
                   </div>
                 </label>
               )}
