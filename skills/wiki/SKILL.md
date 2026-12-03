@@ -5,7 +5,8 @@ description: Incrementally distill valuable technical details, debugging lessons
 
 # Local Technical Living Wiki: Distill, Recall, and Organize Protocol
 
-This skill manages the user's local Markdown knowledge base directory: `{{WIKI_DIR}}` (if the path does not exist, check the `wikiDir` field in `~/.mdtool/config.json`, or default to `~/ai-wiki`).
+**Active Wiki Directory Resolution (Required on Every `/wiki` Invocation)**:
+Before reading or writing any wiki file, **always check `~/.mdtool/config.json` first** and use its `wikiDir` field (if present) as the authoritative `<WIKI_DIR>` — even if this skill was already read earlier in the same long conversation (the user may have switched directories in MDTool mid-session). Only fall back to `{{WIKI_DIR}}` (or `~/ai-wiki`) when `~/.mdtool/config.json` does not exist or has no `wikiDir`.
 
 ---
 
@@ -23,8 +24,8 @@ This skill manages the user's local Markdown knowledge base directory: `{{WIKI_D
 
 When the user invokes `/wiki`, `/wiki <focus>`, or asks to save key takeaways from the current conversation to the knowledge base, follow these 6 steps:
 
-### Step 1: Check the Index First, Prefer Incremental Merge
-1. Read `{{WIKI_DIR}}/_index.md` first.
+### Step 1: Resolve Active Directory & Check the Index First, Prefer Incremental Merge
+1. Check `~/.mdtool/config.json` to confirm the latest `wikiDir` (falling back to `{{WIKI_DIR}}`), then read `<WIKI_DIR>/_index.md` first.
 2. Determine whether the new knowledge belongs in an existing entry:
    - **Prefer merging**: If a closely related entry already exists, read the full existing file first, then perform **targeted incremental edits**. Never create duplicate fragmented files, and never overwrite valid user-edited content without reason.
    - **Create only when needed**: If it is genuinely a new topic, create a short semantic filename under `{{WIKI_DIR}}/topics/` (e.g., `topics/backend/kafka-rebalance.md`; at most two directory levels deep; slugs use lowercase letters, digits, and hyphens only).
@@ -81,7 +82,7 @@ Once complete, report concisely: which file(s) were created/updated, what confli
 ## Mode 2: On-Demand Recall of Historical Notes (`/wiki search <keyword>`)
 
 When the user asks to look up past notes or needs prior experience while troubleshooting:
-1. **Read `{{WIKI_DIR}}/_index.md` first and nothing else** (never bulk-read the entire `topics/` directory and pollute the context).
+1. **Resolve the latest `wikiDir` from `~/.mdtool/config.json` (falling back to `{{WIKI_DIR}}`), then read `<WIKI_DIR>/_index.md` first and nothing else** (never bulk-read the entire `topics/` directory and pollute the context).
 2. Select the 1–2 most relevant entries from the index and read them on demand; if they contain `[[slug]]` links that are genuinely needed, follow them selectively.
 3. **Staleness check**: When notes involve code paths, version numbers, or production configs, verify them against the current codebase before relying on them directly, and cite the referenced entry `[[slug]]` in your response.
 
