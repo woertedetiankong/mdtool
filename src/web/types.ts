@@ -88,12 +88,16 @@ export interface DreamMergeItem {
   mergePaths: string[];
   reason: string;
   mergedContent: string;
+  /** What the sources hold that the merged text does not (code, images, CONFLICT/history, links). */
+  lostContent?: string[];
 }
 
 export interface DreamUpdateItem {
   path: string;
   reason: string;
   updatedContent: string;
+  /** What the note holds that the updated text does not. */
+  lostContent?: string[];
 }
 
 export interface DreamConflictItem {

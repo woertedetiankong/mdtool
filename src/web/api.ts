@@ -219,6 +219,8 @@ export const api = {
     appliedMerges: number;
     appliedUpdates: number;
     updatedIndex: boolean;
+    repointedLinks: number;
+    repointedFiles: number;
     commitHash?: string;
     dreamStatus: DreamStatus;
     tree: TreeNode[];

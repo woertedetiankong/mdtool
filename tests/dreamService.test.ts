@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -264,4 +265,57 @@ test('applied changes are committed and the reminder state belongs to this wiki 
 
   const mode = fs.statSync(path.join(dir, '.mdtool', 'config.json')).mode & 0o777;
   if (process.platform !== 'win32') assert.equal(mode, 0o600);
+});
+
+test('a suggestion that drops code or a conflict is flagged in the preview', async () => {
+  await wiki.writeDocument(
+    'topics/flag-a.md',
+    '# Flag A\n\n```bash\nredis-cli --latency\n```\n\n> [!WARNING] CONFLICT\n> - A says 30s\n',
+  );
+  await wiki.writeDocument('topics/flag-b.md', '# Flag B\n\nsame topic\n');
+  nextReply = {
+    content: {
+      summary: 's',
+      merges: [
+        { keepPath: 'topics/flag-a.md', mergePaths: ['topics/flag-b.md'], mergedContent: '# Flag A\n\nsame topic\n', reason: 'r' },
+      ],
+      updates: [{ path: 'topics/flag-b.md', updatedContent: '# Flag B\n\nsame topic, tidier\n', reason: 'r' }],
+    },
+  };
+  const proposal = await dream.runDreamPreview(wiki, api());
+  const merge = proposal.merges.find((m) => m.keepPath === 'topics/flag-a.md');
+  assert.ok(merge?.lostContent?.some((l) => l.includes('redis-cli --latency')), JSON.stringify(merge));
+  assert.ok(merge?.lostContent?.some((l) => l.includes('CONFLICT')));
+  const update = proposal.updates.find((u) => u.path === 'topics/flag-b.md');
+  assert.equal(update?.lostContent, undefined, 'an update that keeps everything is not flagged');
+  assert.ok(proposal.warnings.some((w) => w.includes('已默认取消勾选')));
+});
+
+test('apply repoints links to a merged-away note, leaving code and still-valid names alone', async () => {
+  await wiki.writeDocument('topics/lock-new.md', '---\nname: lock-new\n---\n# Lock\n\nnew\n');
+  await wiki.writeDocument('topics/lock-old.md', '---\nname: redis-lock\n---\n# Old lock\n\nold\n');
+  await wiki.writeDocument(
+    'topics/uses-lock.md',
+    '# Uses\n\nSee [[redis-lock]], [[lock-old|the old note]] and [[topics/lock-old]].\n\n```md\n[[redis-lock]]\n```\n',
+  );
+  const result = await dream.applyDreamProposal(wiki, {
+    merges: [
+      {
+        keepPath: 'topics/lock-new.md',
+        mergePaths: ['topics/lock-old.md'],
+        mergedContent: '---\nname: lock-new\n---\n# Lock\n\nnew\n\nold\n',
+        reason: 'r',
+      },
+    ],
+    updates: [],
+  });
+  assert.equal(result.repointedLinks, 3);
+  assert.equal(result.repointedFiles, 1);
+  assert.equal(
+    read('topics/uses-lock.md'),
+    '# Uses\n\nSee [[lock-new]], [[lock-new|the old note]] and [[lock-new]].\n\n```md\n[[redis-lock]]\n```\n',
+  );
+  assert.ok(!fs.existsSync(path.join(wiki.wikiDir, 'topics/lock-old.md')));
+  const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: wiki.wikiDir, encoding: 'utf-8' });
+  assert.equal(dirty, '', 'the repointed links are part of the dream commit');
 });

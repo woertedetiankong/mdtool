@@ -852,10 +852,14 @@ source: 手动创建
             if (activePath && !isEditing) {
               void loadDoc(activePath);
             }
+            const linkNote =
+              res.repointedLinks > 0
+                ? `，${res.repointedFiles} 篇笔记里的 ${res.repointedLinks} 处内链已改指向合并后的词条`
+                : '';
             notify(
               res.commitHash
-                ? `做梦整理完成并已提交 Git (${res.commitHash})`
-                : '做梦整理已完成',
+                ? `做梦整理完成并已提交 Git (${res.commitHash})${linkNote}`
+                : `做梦整理已完成${linkNote}`,
             );
           }}
           onNotify={notify}

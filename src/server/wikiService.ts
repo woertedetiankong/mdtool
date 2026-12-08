@@ -7,6 +7,7 @@ import {
   parseFrontmatter,
   type DocFrontmatter,
 } from '../shared/frontmatter.js';
+import { rewriteWikiLinks } from './wikiContent.js';
 import { GitService } from './gitService.js';
 
 export { parseFrontmatter };
@@ -194,6 +195,8 @@ export class WikiService {
 
 > 本文件是整个知识库的导航索引（借鉴 Anthropic \`knowledge-wiki\` 规范）。在 Antigravity / Claude Code / Codex 中输入 \`/wiki\` 时，AI 会先读此索引决定**增量合并**还是**新建**；积累较多后运行 \`/wiki organize\` 执行全库去重、归类与内链修复。
 
+## 从这里开始
+${seedDemo ? `- 第一次使用 → [[getting-started]]：\`/wiki\` 怎么沉淀、召回和整理\n` : '- （笔记多起来后，\`/wiki organize\` 会在这里维护一份入口地图：每个领域先读哪 1~3 篇）\n'}
 ## 工作流与指南
 ${seedDemo ? `- [[getting-started]] — 跨三端 \`/wiki\` 沉淀、双向内链、Mermaid 在线改图与一键导出可编辑 Word 的实战说明（\`topics/getting-started.md\`）\n` : ''}
 `;
@@ -307,8 +310,8 @@ flowchart TD
 当遇到不同环境或互相矛盾的经验时，AI 不会擅自猜谁对，而是显式标出 \`CONFLICT\` 交给人裁决：
 
 > [!WARNING] CONFLICT (示例：不同环境的超时策略)
-> - **来源 A（${today} / 本地开发环境）**：建议将连接超时设为 \`30s\` 方便断点调试。
-> - **来源 B（${today} / 生产环境）**：核心链路连接超时不得超过 \`3s\`，避免雪崩阻塞线程池。
+> - **来源 A（${today} / 本地开发环境 / AI 观察）**：建议将连接超时设为 \`30s\` 方便断点调试。
+> - **来源 B（${today} / 生产环境 / 用户决定）**：核心链路连接超时不得超过 \`3s\`，避免雪崩阻塞线程池。
 
 ## 关键命令速查
 
@@ -594,6 +597,41 @@ mdtool serve --open
     const fullPath = this.resolveSafePath(this.normalizeDocPath(relPath));
     if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
     this.docCache.delete(fullPath);
+  }
+
+  /**
+   * Every lower-cased name a [[link]] can use for this note: its file stem, its frontmatter name
+   * and its path without ".md" (the same keys getSlugMap resolves).
+   */
+  linkRefsOf(relPath: string, content?: string): string[] {
+    const normalized = this.normalizeDocPath(relPath);
+    const stem = path.basename(normalized, '.md');
+    let slug = stem;
+    try {
+      const text = content ?? fs.readFileSync(this.resolveSafePath(normalized), 'utf-8');
+      slug = this.parseMeta(text, path.basename(normalized)).slug;
+    } catch {
+      // missing file: the stem and path still identify it
+    }
+    return [...new Set([stem, slug, normalized.replace(/\.md$/i, '')].map((r) => r.toLowerCase()))];
+  }
+
+  /**
+   * Rewrite [[old]] links across the wiki using `mapping` (lower-cased ref -> new slug), without
+   * committing. Code blocks are left alone. Returns the files changed and the links rewritten.
+   */
+  repointWikiLinks(mapping: Map<string, string>): { files: string[]; links: number } {
+    const files: string[] = [];
+    let links = 0;
+    if (mapping.size === 0) return { files, links };
+    for (const fullPath of this.collectMarkdownFiles(this.wikiDir)) {
+      const { text, count } = rewriteWikiLinks(this.loadDoc(fullPath).content, mapping);
+      if (count === 0) continue;
+      this.writeFileAtomic(fullPath, text);
+      files.push(path.relative(this.wikiDir, fullPath).replace(/\\/g, '/'));
+      links += count;
+    }
+    return { files, links };
   }
 
   async deleteDocument(relPath: string): Promise<void> {

@@ -27,6 +27,8 @@ interface DreamModalProps {
     appliedMerges: number;
     appliedUpdates: number;
     updatedIndex: boolean;
+    repointedLinks: number;
+    repointedFiles: number;
     commitHash?: string;
     dreamStatus: DreamStatus;
     tree: TreeNode[];
@@ -62,6 +64,23 @@ const PROVIDER_PRESETS: Array<{
     modelPlaceholder: 'claude-haiku-5-5',
   },
 ];
+
+/** Lists what a suggestion would drop from the current note(s), so the user checks before applying. */
+const LostContentNote: React.FC<{ items?: string[] }> = ({ items }) => {
+  if (!items?.length) return null;
+  const shown = items.slice(0, 6);
+  return (
+    <div style={{ fontSize: 12, color: 'var(--warning)', marginTop: 4, lineHeight: 1.5 }}>
+      <div>新内容里找不到原文的以下部分，已默认不勾选：</div>
+      <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>
+        {shown.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+        {items.length > shown.length && <li>…等共 {items.length} 处</li>}
+      </ul>
+    </div>
+  );
+};
 
 export const DreamModal: React.FC<DreamModalProps> = ({
   status,
@@ -141,12 +160,13 @@ export const DreamModal: React.FC<DreamModalProps> = ({
 
       setProposal(res);
       const mSel: Record<number, boolean> = {};
-      res.merges.forEach((_m, i) => {
-        mSel[i] = true;
+      // A suggestion that drops code, images, CONFLICT/history lines or links starts unchecked
+      res.merges.forEach((m, i) => {
+        mSel[i] = !m.lostContent?.length;
       });
       const uSel: Record<number, boolean> = {};
-      res.updates.forEach((_u, i) => {
-        uSel[i] = true;
+      res.updates.forEach((u, i) => {
+        uSel[i] = !u.lostContent?.length;
       });
       setSelectedMerges(mSel);
       setSelectedUpdates(uSel);
@@ -407,6 +427,7 @@ export const DreamModal: React.FC<DreamModalProps> = ({
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                           {m.reason}
                         </div>
+                        <LostContentNote items={m.lostContent} />
                       </div>
                     </label>
                   ))}
@@ -435,6 +456,7 @@ export const DreamModal: React.FC<DreamModalProps> = ({
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                           {u.reason}
                         </div>
+                        <LostContentNote items={u.lostContent} />
                       </div>
                     </label>
                   ))}
