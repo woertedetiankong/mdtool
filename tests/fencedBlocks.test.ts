@@ -72,3 +72,24 @@ test('CRLF documents', () => {
   const out = replaceMermaidBlock(md, 0, 'graph TD\nX-->Y', 'graph TD\nA-->B');
   assert.ok(out.startsWith(`${F}mermaid\r\ngraph TD\nX-->Y\n${F}\r\nafter`));
 });
+
+test('whiteboard restore inside a blockquote or list keeps the prefix on every line', () => {
+  const original = 'graph TD\nA-->B\n\nB-->C';
+  const img = '![Excalidraw 白板图](a.excalidraw.svg)';
+  for (const prefix of ['> ', '  ', '> > ']) {
+    const quoted = original
+      .split('\n')
+      .map((l) => `${prefix}${l}`)
+      .join('\n');
+    const md = `intro\n\n${prefix}${F}mermaid\n${quoted}\n${prefix}${F}\n\nafter\n`;
+    const replaced = updateMermaidWithWhiteboard(md, 0, img, true, original);
+    assert.ok(replaced.includes(`${prefix}${img}\n`), replaced);
+    const restored = restoreMermaidFromWhiteboard(replaced, 'a.excalidraw.svg', original);
+    assert.equal(restored, md, `prefix ${JSON.stringify(prefix)}`);
+    // the restored block is found again as the same diagram, so "after" stays outside the fence
+    const blocks = findFencedBlocks(restored).filter((b) => b.lang === 'mermaid');
+    assert.equal(blocks.length, 1);
+    assert.equal(blocks[0].body, original);
+    assert.ok(blocks[0].closed);
+  }
+});

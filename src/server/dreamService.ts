@@ -643,30 +643,29 @@ export async function applyDreamProposal(
     typeof payload.newIndexContent === 'string' && payload.newIndexContent.trim()
       ? payload.newIndexContent
       : null;
+  if (plannedIndex !== null) {
+    // The preview only offers an index rebuilt from a full view of the wiki; hold a direct
+    // call to /api/dream/apply to the same rules.
+    assertWritable('_index.md', plannedIndex);
+    if (collectWikiDocsForDream(wiki).skippedPaths.length > 0) {
+      throw new Error('知识库超出单次整理的篇幅上限，模型无法看到全部文档，已拒绝重建 _index.md');
+    }
+  }
 
   // Safety net: commit any pending local edits before applying dream changes
   await wiki.git.commitAll('wiki: 做梦整理前自动快照');
 
-  const writeDoc = (relPath: string, content: string) => {
-    const full = wiki.resolveSafePath(relPath);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, content, 'utf-8');
-  };
-
   for (const merge of plannedMerges) {
-    writeDoc(merge.keep, merge.content);
+    wiki.writeDocumentFile(merge.keep, merge.content);
     for (const delRel of merge.remove) {
-      const delFull = wiki.resolveSafePath(delRel);
-      if (fs.existsSync(delFull)) {
-        fs.unlinkSync(delFull);
-      }
+      wiki.removeDocumentFile(delRel);
     }
   }
   for (const upd of plannedUpdates) {
-    writeDoc(upd.path, upd.content);
+    wiki.writeDocumentFile(upd.path, upd.content);
   }
   if (plannedIndex !== null) {
-    writeDoc('_index.md', plannedIndex);
+    wiki.writeDocumentFile('_index.md', plannedIndex);
   }
 
   const appliedMerges = plannedMerges.length;

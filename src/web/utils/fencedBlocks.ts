@@ -238,10 +238,15 @@ export function restoreMermaidFromWhiteboard(
   originalMermaid: string,
 ): string {
   const escapedSrc = rawImageSrc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Capture the indentation / blockquote prefix of the image line: inside a list or a quote the
+  // restored block needs it on every line, or the fence breaks out and swallows what follows.
   const pattern = new RegExp(
-    `!\\[[^\\]]*\\]\\(${escapedSrc}\\)\\s*\\r?\\n[ \\t>]*<!--\\s*mdtool-origin-mermaid:[A-Za-z0-9+/=]+\\s*-->`,
-    'i',
+    `(^[ \\t>]*)?!\\[[^\\]]*\\]\\(${escapedSrc}\\)\\s*\\r?\\n[ \\t>]*<!--\\s*mdtool-origin-mermaid:[A-Za-z0-9+/=]+\\s*-->`,
+    'im',
   );
   // Use a function so "$" sequences in the diagram source are inserted literally
-  return markdown.replace(pattern, () => `\`\`\`mermaid\n${originalMermaid.trim()}\n\`\`\``);
+  return markdown.replace(pattern, (_match, prefix: string | undefined) => {
+    const p = prefix ?? '';
+    return `${p}\`\`\`mermaid\n${withPrefix(originalMermaid.trim(), p)}\n${p}\`\`\``;
+  });
 }

@@ -555,17 +555,7 @@ mdtool serve --open
       }
     }
 
-    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-    // Write to a temp file and rename, so a crash mid-write cannot leave a half-written note
-    const tmpPath = `${fullPath}.${process.pid}.${Date.now().toString(36)}.tmp`;
-    try {
-      fs.writeFileSync(tmpPath, content, 'utf-8');
-      fs.renameSync(tmpPath, fullPath);
-    } catch (err) {
-      fs.rmSync(tmpPath, { force: true });
-      throw err;
-    }
-    this.docCache.delete(fullPath);
+    this.writeFileAtomic(fullPath, content);
 
     const doc = this.readDocument(normalized);
     const msg = commitMessage?.trim() || `wiki: 更新 ${doc.title} (${normalized})`;
@@ -575,6 +565,35 @@ mdtool serve --open
       committed: commitRes.committed,
       hash: commitRes.hash,
     };
+  }
+
+  /** Write to a temp file and rename, so a crash mid-write cannot leave a half-written note. */
+  private writeFileAtomic(fullPath: string, content: string): void {
+    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+    const tmpPath = `${fullPath}.${process.pid}.${Date.now().toString(36)}.tmp`;
+    try {
+      fs.writeFileSync(tmpPath, content, 'utf-8');
+      fs.renameSync(tmpPath, fullPath);
+    } catch (err) {
+      fs.rmSync(tmpPath, { force: true });
+      throw err;
+    }
+    this.docCache.delete(fullPath);
+  }
+
+  /**
+   * Write a document without committing, for callers that change several files and commit once
+   * (e.g. the Dream organizer). Same atomic write and cache invalidation as `writeDocument`.
+   */
+  writeDocumentFile(relPath: string, content: string): void {
+    this.writeFileAtomic(this.resolveSafePath(this.normalizeDocPath(relPath)), content);
+  }
+
+  /** Remove a document without committing; does nothing if it is already gone. */
+  removeDocumentFile(relPath: string): void {
+    const fullPath = this.resolveSafePath(this.normalizeDocPath(relPath));
+    if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+    this.docCache.delete(fullPath);
   }
 
   async deleteDocument(relPath: string): Promise<void> {

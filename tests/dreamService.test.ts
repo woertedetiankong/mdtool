@@ -153,6 +153,20 @@ test('apply refuses to overwrite or delete a note the model never read in full',
   assert.equal(read('topics/short-a.md'), '# Short A\n\nalpha\n');
 });
 
+test('apply refuses an index that carries the truncation marker', async () => {
+  const before = read('_index.md');
+  await assert.rejects(
+    dream.applyDreamProposal(wiki, {
+      merges: [],
+      updates: [{ path: 'topics/short-b.md', updatedContent: '# Short B\n\nchanged\n', changes: 'c' }],
+      newIndexContent: '# Index\n\n- [[short-a]]\n<!-- mdtool:truncated -->\n',
+    }),
+    /没有读到完整内容/,
+  );
+  assert.equal(read('_index.md'), before);
+  assert.equal(read('topics/short-b.md'), '# Short B\n\nbeta\n', 'nothing was half-applied');
+});
+
 test('a reply cut off at the output limit is reported, not applied', async () => {
   nextReply = { content: '{"summary":"s","updates":[{"path":"topics/short-a.md","updatedContent":"# Sho', finish_reason: 'length' };
   await assert.rejects(dream.runDreamPreview(wiki, api()), /输出超过长度上限/);
@@ -182,6 +196,34 @@ test('when the wiki exceeds the prompt budget the index is never rebuilt', async
   // filler-5 was either not sent (then its update must be gone) or sent in full (then it may stay)
   const sent = lastPrompt.includes('FILE: topics/filler-5.md');
   assert.equal(proposal.updates.length, sent ? 1 : 0);
+
+  // calling apply directly cannot slip a partial index past the preview
+  const indexBefore = read('_index.md');
+  await assert.rejects(
+    dream.applyDreamProposal(wiki, { merges: [], updates: [], newIndexContent: '# Index with only some notes\n' }),
+    /拒绝重建 _index.md/,
+  );
+  assert.equal(read('_index.md'), indexBefore);
+});
+
+test('apply writes through the wiki: reads see the new content, no temp files left', async () => {
+  await wiki.writeDocument('topics/cache-a.md', '---\ntitle: Before\n---\n# Before\n');
+  await wiki.writeDocument('topics/cache-b.md', '# Cache B\n');
+  assert.equal(wiki.readDocument('topics/cache-a.md').title, 'Before'); // now cached
+  await dream.applyDreamProposal(wiki, {
+    merges: [
+      {
+        keepPath: 'topics/cache-a.md',
+        mergePaths: ['topics/cache-b.md'],
+        mergedContent: '---\ntitle: After\n---\n# After\n',
+        reason: 'r',
+      },
+    ],
+    updates: [],
+  });
+  assert.equal(wiki.readDocument('topics/cache-a.md').title, 'After');
+  assert.ok(!JSON.stringify(wiki.getTree()).includes('cache-b'));
+  assert.ok(!fs.readdirSync(path.join(wiki.wikiDir, 'topics')).some((f) => f.endsWith('.tmp')));
 });
 
 test('applied changes are committed and the reminder state belongs to this wiki only', async () => {
