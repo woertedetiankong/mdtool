@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: Incrementally distill valuable technical details, debugging lessons, architecture diagrams, and screenshots from the current AI coding/architecture conversation into a local living wiki ({{WIKI_DIR}}), with on-demand recall and periodic full reorganization (/wiki organize). Inspired by Anthropic's knowledge-wiki Analyzer + Organizer two-stage knowledge governance workflow.
+description: Incrementally distill valuable technical details, debugging lessons, architecture diagrams, and screenshots from the current AI coding/architecture conversation into a local living wiki ({{WIKI_DIR}}), with on-demand recall, periodic full reorganization (/wiki organize), and fixed-format training-phenomenon entries on explicit request (/wiki 现象 or /wiki phenomenon). Inspired by Anthropic's knowledge-wiki Analyzer + Organizer two-stage knowledge governance workflow.
 ---
 
 # Local Technical Living Wiki: Distill, Recall, and Organize Protocol
@@ -44,7 +44,7 @@ When the user invokes `/wiki`, `/wiki <focus>`, or asks to save key takeaways fr
    ---
    ```
 2. **Write for a reader who has only the wiki**: a future session will read this note without today's conversation, so name things concretely (exact error messages, commands, config keys, versions, file paths) and date conclusions that can go stale.
-3. **Do not force a single rigid body template**: Organize headings, structure, and tone freely based on the conversation content and any style the user requests (e.g., conceptual walkthrough, debugging record, architecture comparison, quick command checklist, source-code tour, study Q&A, or plain-language explainer). Keep the signal-to-noise ratio high—skip filler, keep code snippets minimal and focused, and cross-link related notes with `[[slug]]`.
+3. **Do not force a single rigid body template**: Organize headings, structure, and tone freely based on the conversation content and any style the user requests (e.g., conceptual walkthrough, debugging record, architecture comparison, quick command checklist, source-code tour, study Q&A, or plain-language explainer). Keep the signal-to-noise ratio high—skip filler, keep code snippets minimal and focused, and cross-link related notes with `[[slug]]`. The one fixed-format note type is the training-phenomenon entry (Mode 4), written only when the user asks for it by name.
 4. **Long notes open with their current conclusions**: once a note grows past about 8,000 characters, it starts (right after the frontmatter) with a `## 当前结论` section (`## Current picture` in English wikis) of at most 30 short lines: the conclusions a reader most likely needs, current ones first, each with its date or source; one line per `CONFLICT` and per superseded conclusion in the note; and a last line naming the note's other sections. Details stay below under topical headings, one fact per line. When your change alters a current conclusion, update the matching line there too.
 5. **Diagram conventions (when visuals help)**: MDTool renders both formats natively and preserves them on Word export:
    - **System architecture / layered component diagrams (prefer native ` ```svg `)**: Include an explicit `viewBox="0 0 820 <height>"`, use a clean modern card palette (white background + soft blue/green/amber rounded borders `rx="10"`), use only standard SVG `<rect>/<path>/<text>` (**never `<foreignObject>`**, so Word's right-click "Convert to Shape" remains editable), and leave comfortable text padding so labels never overflow.
@@ -97,7 +97,7 @@ When the user asks to look up past notes or needs prior experience while trouble
 
 ## Mode 3: Full-Wiki Deep Reorganization (`/wiki organize`)
 
-Inspired by Anthropic's `organizer_system` guidelines. When notes accumulate, fragment into duplicates, or develop inconsistent naming, the user can trigger `/wiki organize` to perform the following maintenance (**reorganize structure only — never fabricate new facts and never silently drop valid conclusions**):
+Inspired by Anthropic's `organizer_system` guidelines. When notes accumulate, fragment into duplicates, or develop inconsistent naming, the user can trigger `/wiki organize` to perform the following maintenance (**reorganize structure only — never fabricate new facts and never silently drop valid conclusions**). Entries under `topics/phenomena/` follow the organize rules in Mode 4 where those differ from the steps below:
 
 1. **Backfill and validate frontmatter**: Ensure every document under `topics/` has valid YAML frontmatter (`name` matches the filename stem, and `description` accurately reflects the current content).
 2. **Deduplicate and merge**: When two documents heavily overlap or one is a subset of the other, merge all facts and history into the better-named document. Then re-read the merged file and check, source by source, that every fact line, code block, diagram, image reference, dated evolution note and `CONFLICT` block made it across — only then delete the redundant file. Finally grep the whole wiki for `[[old-slug]]` (and `[[old-slug|...]]`) and repoint every match to `[[new-slug]]`.
@@ -106,3 +106,29 @@ Inspired by Anthropic's `organizer_system` guidelines. When notes accumulate, fr
 5. **Current conclusions on long notes**: give every note over ~8,000 characters a `## 当前结论` / `## Current picture` section per Mode 1, Step 2, and refresh the ones that are out of date.
 6. **Rebuild a clean `_index.md`**: Open it with a `## 从这里开始` / `## Where to start` map of at most 40 lines — one line per domain naming the 1–3 notes to read first and what each answers — then list all existing wiki entries grouped under `## <Domain Category>` headings (ensure no broken links and no omitted entries).
 7. **Commit the reorganization** (run organize while no other session is writing to the wiki): Run `git add -A && git commit -m "wiki: organize and consolidate entries and index"`, and present a brief changelog to the user (which entries were merged, what was renamed, and any `CONFLICT`s found).
+
+---
+
+## Mode 4: Training-Phenomenon Entry (`/wiki 现象` or `/wiki phenomenon`)
+
+A phenomenon entry records one recognisable way a training run went wrong or behaved unexpectedly (an RL policy that stands still, a reward that climbs while held-out scores stay flat, a fine-tune that forgets an old skill). Its readers are a person browsing by what they see on their own run, and an agent debugging a later run: both arrive knowing the symptom and not the name, so every entry has the same five sections in the same order and can be matched at a glance.
+
+**Use this mode only when the invocation itself says `现象` or `phenomenon`** (`/wiki 现象`, `/wiki 现象 奖励涨但评估不涨`, `/wiki phenomenon`). Every other `/wiki` call stays in Mode 1 with its free-form body, even when the conversation is about training. If a Mode 1 conversation holds something that would make a good phenomenon entry, you may say so in your report; do not switch format on your own.
+
+The Ironclad Rules and Mode 1's Steps 3–6 (conflicts, image archiving, `_index.md`, commit) all apply. What differs:
+
+1. **Where it goes**: `{{WIKI_DIR}}/topics/phenomena/<slug>.md`. The slug names the symptom (`reward-up-eval-flat`), not the fix, because the symptom is what a reader has in hand.
+2. **One phenomenon per entry**: read `_index.md` first. Same symptom and same cause as an existing entry: add a dated "seen again" line with the new run under that entry's first section, and no new file. Same symptom but a different cause: write a new entry and cross-link the two with `[[slug]]`, so a reader who matches the symptom sees every known cause.
+3. **Frontmatter**: as in Mode 1, with two additions. `description` starts with the symptom in the words of someone who does not know its name. `tags` starts with `phenomenon` (the tag that lists every entry), then one `症状/<short symptom>` tag (`symptom/<short symptom>` in an English wiki), then domain tags such as `rl`, `sft`, `locomotion`. Reuse an existing symptom tag when one fits.
+4. **Body: exactly these five sections, in this order** (headings in the conversation's language):
+   - `## 现象` / `## Symptom`: first line names the run (date, task or environment, model or robot, algorithm, where its logs and config live). Then what was seen, with the evidence: the curve image, the numbers, a screenshot or a trace excerpt. For robot behaviour, a short clip saved as `.gif` or `.webp` under `assets/<slug>/` (MDTool shows those like any image).
+   - `## 对比` / `## Before and after`: the same measurement before and after the fix, side by side (two images, or a two-row table).
+   - `## 名字` / `## Name`: the term practitioners use, with its English form and one plain sentence of meaning.
+   - `## 成因` / `## Cause`: why it happened in this run, and how that was confirmed.
+   - `## 改法` / `## Fix`: the exact change, as a diff or as config keys with their before and after values, and what to check to know it worked.
+5. **From this run only**: every section holds what the run showed, not what is generally true of the phenomenon. Where something is unknown or was not confirmed, write `未验证` / `Not verified` and what was tried. When the problem is not fixed yet, write `尚未修复` / `Not fixed yet` in the before-and-after and fix sections and add the tag `open`; when it is fixed later, fill those sections in and remove the tag.
+6. **Index line**: list the entry under `## 训练现象` / `## Training phenomena` in `_index.md`, with a summary that begins with the symptom.
+
+**Recall (Mode 2)**: when the user describes a training symptom, look under that index category first and report every entry that shares the symptom, since one symptom can have several causes.
+
+**Organize (Mode 3)**: keep these entries in `topics/phenomena/` and keep their five sections. Merge two only when both symptom and cause are the same; the same symptom with different causes stays as separate, cross-linked entries.
