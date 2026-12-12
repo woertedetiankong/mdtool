@@ -8,6 +8,7 @@ import {
   Folder,
   FolderCog,
   FolderOpen,
+  LayoutGrid,
   MoonStar,
   Plus,
   RefreshCw,
@@ -20,6 +21,11 @@ interface SidebarProps {
   stats: WikiStats | null;
   dreamStatus: DreamStatus | null;
   activePath: string;
+  /** Number of training-phenomenon entries, shown on the gallery button. */
+  phenomenaCount: number;
+  /** True while the phenomenon gallery is on screen (no note is highlighted then). */
+  atlasActive: boolean;
+  onOpenAtlas: () => void;
   onSelect: (path: string) => void;
   onOpenSearch: () => void;
   onNewDoc: () => void;
@@ -42,6 +48,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   stats,
   dreamStatus,
   activePath,
+  phenomenaCount,
+  atlasActive,
+  onOpenAtlas,
   onSelect,
   onOpenSearch,
   onNewDoc,
@@ -80,7 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       );
     }
 
-    const isActive = node.path === activePath;
+    const isActive = !atlasActive && node.path === activePath;
     return (
       <div
         key={node.path}
@@ -146,6 +155,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
       </div>
+
+      <button
+        type="button"
+        className={`sidebar-atlas-btn ${atlasActive ? 'active' : ''}`}
+        onClick={onOpenAtlas}
+        title="按症状浏览训练现象"
+      >
+        <LayoutGrid size={15} />
+        <span>训练现象</span>
+        <span className="count">{phenomenaCount}</span>
+      </button>
 
       <div className="sidebar-tree">
         {onlyConflicts ? (

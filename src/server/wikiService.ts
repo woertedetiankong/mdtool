@@ -56,6 +56,10 @@ export interface TreeNode {
   path: string; // POSIX relative path e.g. "_index.md" or "topics/backend/redis.md"
   type: 'file' | 'folder';
   updatedAt?: string;
+  /** First local image the note shows, as a path from the wiki root (the gallery's thumbnail). */
+  cover?: string;
+  /** What a training-phenomenon entry calls the phenomenon (first line under its name heading). */
+  term?: string;
   children?: TreeNode[];
 }
 
@@ -84,6 +88,55 @@ interface DocMeta {
   slug: string;
   frontmatter: DocFrontmatter;
   hasConflict: boolean;
+  /** Source of the first local image, exactly as the note writes it (relative to the note). */
+  coverRaw?: string;
+  term?: string;
+}
+
+/** A line of prose reduced to the name it opens with: no list marker or emphasis, first sentence only. */
+function cleanTerm(line: string): string | undefined {
+  const text = line
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/(^|[^\w*])\*([^*]+)\*/g, '$1$2')
+    .trim();
+  const firstSentence = text.split(/[。；;]|\.(?:\s|$)/)[0].trim();
+  return firstSentence.slice(0, 40) || undefined;
+}
+
+/**
+ * What the phenomenon gallery shows for a note besides its title: the first local image, and
+ * the first line under a "名字" / "Name" heading. Code fences are skipped.
+ */
+function extractGalleryMeta(body: string): { coverRaw?: string; term?: string } {
+  let coverRaw: string | undefined;
+  let term: string | undefined;
+  let inFence = false;
+  let inNameSection = false;
+  let nameSeen = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (!coverRaw) {
+      const img = line.match(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?/);
+      if (img && !/^(https?:|data:)/i.test(img[1])) coverRaw = img[1];
+    }
+    const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
+    if (heading) {
+      inNameSection = !nameSeen && /^(名字|name)$/i.test(heading[1].trim());
+      nameSeen = nameSeen || inNameSection;
+      continue;
+    }
+    if (inNameSection && line.trim()) {
+      term = cleanTerm(line);
+      inNameSection = false;
+    }
+    if (coverRaw && nameSeen && !inNameSection) break;
+  }
+  return { coverRaw, term };
 }
 
 interface CachedDoc {
@@ -365,10 +418,38 @@ mdtool serve --open
       if (inFence) continue;
       const match = line.match(/^#\s+(.+?)\s*#*$/);
       if (match) {
-        return { title: match[1].trim(), slug, frontmatter, hasConflict };
+        return { title: match[1].trim(), slug, frontmatter, hasConflict, ...extractGalleryMeta(body) };
       }
     }
-    return { title: stem, slug, frontmatter, hasConflict };
+    return { title: stem, slug, frontmatter, hasConflict, ...extractGalleryMeta(body) };
+  }
+
+  /**
+   * Turn an image source written in a note into a path from the wiki root, or nothing when it
+   * does not name an existing image file inside the wiki.
+   */
+  private resolveCover(docRelPath: string, coverRaw?: string): string | undefined {
+    if (!coverRaw) return undefined;
+    let raw = coverRaw.split(/[?#]/)[0].replace(/\\/g, '/');
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      // keep the text as written
+    }
+    const joined = raw.startsWith('/')
+      ? path.posix.normalize(raw.replace(/^\/+/, ''))
+      : path.posix.normalize(path.posix.join(path.posix.dirname(docRelPath), raw));
+    if (!joined || joined === '.' || joined.startsWith('..') || path.posix.isAbsolute(joined)) {
+      return undefined;
+    }
+    if (joined.split('/').some((seg) => seg.startsWith('.'))) return undefined;
+    if (!ASSET_EXTENSIONS.has(path.posix.extname(joined).toLowerCase())) return undefined;
+    try {
+      if (!fs.statSync(path.join(this.wikiDir, joined)).isFile()) return undefined;
+    } catch {
+      return undefined;
+    }
+    return joined;
   }
 
   private extractMeta(filePath: string, fallbackName: string): DocMeta {
@@ -487,6 +568,8 @@ mdtool serve --open
             path: relPath,
             type: 'file',
             updatedAt: stat.mtime.toISOString(),
+            cover: this.resolveCover(relPath, meta.coverRaw),
+            term: meta.term,
           });
         }
       }

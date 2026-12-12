@@ -1,10 +1,10 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   FileDown,
   History,
-  List,
   Moon,
+  MoreHorizontal,
   PenTool,
   Pencil,
   Sun,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { localDateString } from '../shared/frontmatter';
 import { api, isApiError, relativePathToAsset } from './api';
+import { Atlas, PHENOMENA_DIR, collectPhenomena } from './components/Atlas';
 import { DreamModal } from './components/DreamModal';
 import { GitHistoryDrawer } from './components/GitHistoryDrawer';
 import { MarkdownEditor } from './components/MarkdownEditor';
@@ -72,6 +73,10 @@ export const App: React.FC = () => {
   const [stats, setStats] = useState<WikiStats | null>(null);
   const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null);
   const [activePath, setActivePath] = useState<string>('');
+  // 'atlas' = the gallery of training-phenomenon entries; 'doc' = one note
+  const [view, setView] = useState<'doc' | 'atlas'>('doc');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<WikiDocument | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
 
@@ -199,8 +204,43 @@ export const App: React.FC = () => {
       if (!confirmDiscard(unsavedRef.current)) return;
       setIsEditing(false);
     }
+    setView('doc');
     setActivePath(targetPath);
   }, []);
+
+  const phenomenaCount = useMemo(() => collectPhenomena(tree).length, [tree]);
+
+  const openAtlas = () => {
+    if (isEditing) {
+      if (!confirmDiscard(hasUnsavedEdits)) return;
+      setIsEditing(false);
+      if (doc) void loadDoc(doc.path);
+    }
+    setView('atlas');
+  };
+
+  const openNewDoc = (folder: string) => {
+    if (!confirmDiscard(hasUnsavedEdits)) return;
+    setNewDocPath(folder);
+    setNewDocOpen(true);
+  };
+
+  // The "more" menu closes on a click elsewhere or on Escape
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
 
   const startEditing = () => {
     if (!doc) return;
@@ -460,7 +500,41 @@ export const App: React.FC = () => {
 
     const today = localDateString();
     const stem = target.split('/').pop()?.replace(/\.md$/i, '') || 'note';
-    const template = `---
+    const isPhenomenonEntry = target.startsWith(PHENOMENA_DIR);
+    // Same five sections, tags and "not yet known" wording as the /wiki 现象 skill mode
+    const phenomenonTemplate = `---
+name: ${stem}
+description: ${title || '用不知道名字的人会说的话，描述看到的症状'}
+tags: [phenomenon, open]
+updated: ${today}
+source: 手动创建
+---
+
+# ${title || '未命名训练现象'}
+
+## 现象
+
+这次运行：日期、任务或环境、模型或机器人、算法、日志和配置的位置。
+
+看到了什么。把曲线图或截图粘贴到这里。
+
+## 对比
+
+尚未修复
+
+## 名字
+
+未验证
+
+## 成因
+
+未验证
+
+## 改法
+
+尚未修复
+`;
+    const template = isPhenomenonEntry ? phenomenonTemplate : `---
 name: ${stem}
 description: 一句话说明本篇覆盖什么技术问题与何时查阅
 tags: [note]
@@ -491,6 +565,7 @@ source: 手动创建
       setNewDocOpen(false);
       setNewDocTitle('');
       setNewDocPath('topics/');
+      setView('doc');
       await loadTree(res.doc.path);
       setDoc(res.doc);
       editBaseVersionRef.current = res.doc.version;
@@ -528,14 +603,15 @@ source: 手动创建
         stats={stats}
         dreamStatus={dreamStatus}
         activePath={activePath}
+        phenomenaCount={phenomenaCount}
+        atlasActive={view === 'atlas'}
+        onOpenAtlas={openAtlas}
         onSelect={openDoc}
         onOpenSearch={() => {
           setSearchInitialTag(undefined);
           setSearchOpen(true);
         }}
-        onNewDoc={() => {
-          if (confirmDiscard(hasUnsavedEdits)) setNewDocOpen(true);
-        }}
+        onNewDoc={() => openNewDoc('topics/')}
         onRefresh={() => {
           void loadTree(activePath);
           // While editing, keep the editor's base version: saving will detect outside changes
@@ -554,54 +630,91 @@ source: 手动创建
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-left">
-            <span className="breadcrumb">{doc?.path || activePath || '未选择文档'}</span>
+            <span className="breadcrumb">
+              {view === 'atlas' ? '训练现象' : doc?.path || activePath || '未选择文档'}
+            </span>
           </div>
 
           <div className="topbar-actions">
-            {doc && !isEditing && (
+            {view === 'doc' && doc && !isEditing && (
               <>
-                <button className="btn" onClick={startEditing}>
-                  <Pencil size={14} />
-                  <span>编辑</span>
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => setWhiteboard({ mode: 'new' })}
-                  title="打开 Excalidraw 手绘白板新建一张架构图并插入当前笔记"
-                >
-                  <PenTool size={14} />
-                  <span>画白板</span>
-                </button>
-                <button
-                  className="btn"
-                  onClick={handleCopyMarkdown}
-                  title="复制不含 Frontmatter 的干净 Markdown 正文，方便粘贴到飞书/钉钉/Wiki"
-                >
-                  <Copy size={14} />
-                  <span>复制 MD</span>
-                </button>
-                <button
-                  className="btn btn-primary"
-                  disabled={exporting}
-                  onClick={handleExportDocx}
-                  title="导出排版整洁的 .docx，自动嵌入矢量 SVG/PNG 图表与本地截图"
-                >
-                  <FileDown size={14} />
-                  <span>{exporting ? '正在导出...' : '导出 Word'}</span>
-                </button>
                 <button className="btn" onClick={() => setHistoryOpen(true)}>
                   <History size={14} />
                   <span>更新记录</span>
                 </button>
-                {doc.path !== '_index.md' && (
+                <div className="menu-wrap" ref={moreRef}>
                   <button
-                    className="btn btn-ghost btn-danger"
-                    onClick={handleDeleteDoc}
-                    title="删除当前文档"
+                    className="btn"
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    onClick={() => setMoreOpen((v) => !v)}
+                    title="画白板、复制正文、导出 Word、删除"
                   >
-                    <Trash2 size={14} />
+                    <MoreHorizontal size={14} />
+                    <span>{exporting ? '正在导出…' : '更多'}</span>
                   </button>
-                )}
+                  {moreOpen && (
+                    <div className="menu-pop" role="menu">
+                      <button
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          setWhiteboard({ mode: 'new' });
+                        }}
+                        title="打开 Excalidraw 手绘白板新建一张架构图并插入当前笔记"
+                      >
+                        <PenTool size={14} />
+                        <span>画白板</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          void handleCopyMarkdown();
+                        }}
+                        title="复制不含 Frontmatter 的干净 Markdown 正文，方便粘贴到飞书/钉钉/Wiki"
+                      >
+                        <Copy size={14} />
+                        <span>复制 Markdown 正文</span>
+                      </button>
+                      <button
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={exporting}
+                        onClick={() => {
+                          setMoreOpen(false);
+                          void handleExportDocx();
+                        }}
+                        title="导出排版整洁的 .docx，自动嵌入矢量 SVG/PNG 图表与本地截图"
+                      >
+                        <FileDown size={14} />
+                        <span>导出 Word</span>
+                      </button>
+                      {doc.path !== '_index.md' && (
+                        <>
+                          <div className="menu-sep" />
+                          <button
+                            role="menuitem"
+                            className="menu-item is-danger"
+                            onClick={() => {
+                              setMoreOpen(false);
+                              void handleDeleteDoc();
+                            }}
+                          >
+                            <Trash2 size={14} />
+                            <span>删除这篇笔记</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <button className="btn btn-primary" onClick={startEditing}>
+                  <Pencil size={14} />
+                  <span>编辑</span>
+                </button>
               </>
             )}
 
@@ -615,7 +728,16 @@ source: 手动创建
           </div>
         </header>
 
-        {loadingDoc && !doc ? (
+        {view === 'atlas' ? (
+          <Atlas
+            tree={tree}
+            theme={theme}
+            slugMap={slugMap}
+            assetVersion={assetVersion}
+            onOpenDoc={openDoc}
+            onNewPhenomenon={() => openNewDoc(PHENOMENA_DIR)}
+          />
+        ) : loadingDoc && !doc ? (
           <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
             正在加载笔记...
           </div>
@@ -663,31 +785,72 @@ source: 手动创建
                 />
               </div>
 
-              {tocHeadings.length > 0 && (
-                <aside className="toc-sidebar" aria-label="文章目录">
-                  <div className="toc-header">
-                    <List size={13} />
-                    <span>本页目录</span>
+              <aside className="toc-sidebar" aria-label="笔记信息与目录">
+                {(doc.frontmatter.updated || doc.frontmatter.source) && (
+                  <div className="margin-block">
+                    <div className="toc-header">这篇笔记</div>
+                    {doc.frontmatter.updated && <span>更新于 {doc.frontmatter.updated}</span>}
+                    {doc.frontmatter.source && <span>来自 {doc.frontmatter.source}</span>}
                   </div>
-                  <nav className="toc-list">
-                    {tocHeadings.map((h) => (
-                      <a
-                        key={h.id}
-                        href={`#${h.id}`}
-                        className={`toc-link ${h.level === 3 ? 'toc-sub' : ''}`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          document
-                            .getElementById(h.id)
-                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                )}
+                {doc.frontmatter.tags && doc.frontmatter.tags.length > 0 && (
+                  <div className="margin-block">
+                    <div className="toc-header">标签</div>
+                    {doc.frontmatter.tags.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className="margin-link"
+                        title={`按标签 #${tag} 筛选笔记`}
+                        onClick={() => {
+                          setSearchInitialTag(tag);
+                          setSearchOpen(true);
                         }}
                       >
-                        {h.text}
-                      </a>
+                        {tag}
+                      </button>
                     ))}
-                  </nav>
-                </aside>
-              )}
+                  </div>
+                )}
+                {tocHeadings.length > 0 && (
+                  <div className="margin-block">
+                    <div className="toc-header">本页目录</div>
+                    <nav className="toc-list" aria-label="本页目录">
+                      {tocHeadings.map((h) => (
+                        <a
+                          key={h.id}
+                          href={`#${h.id}`}
+                          className={`toc-link ${h.level === 3 ? 'toc-sub' : ''}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            document
+                              .getElementById(h.id)
+                              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                        >
+                          {h.text}
+                        </a>
+                      ))}
+                    </nav>
+                  </div>
+                )}
+                {doc.backlinks.length > 0 && (
+                  <div className="margin-block">
+                    <div className="toc-header">引用了本篇</div>
+                    {doc.backlinks.map((item) => (
+                      <button
+                        key={item.path}
+                        type="button"
+                        className="margin-link"
+                        title={item.path}
+                        onClick={() => openDoc(item.path)}
+                      >
+                        {item.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </aside>
             </div>
           </main>
         ) : (
@@ -775,7 +938,9 @@ source: 手动创建
             onSubmit={handleCreateDoc}
           >
             <div className="modal-header">
-              <span>新建本地技术笔记</span>
+              <span>
+                {newDocPath.startsWith(PHENOMENA_DIR) ? '记一条训练现象' : '新建本地技术笔记'}
+              </span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewDocOpen(false)}>
                 <X size={16} />
               </button>
@@ -783,12 +948,16 @@ source: 手动创建
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, marginBottom: 6, color: 'var(--text-secondary)' }}>
-                  笔记标题
+                  {newDocPath.startsWith(PHENOMENA_DIR) ? '看到的症状（用作标题）' : '笔记标题'}
                 </label>
                 <input
                   className="input"
                   autoFocus
-                  placeholder="例如：Redis 分布式锁续期踩坑"
+                  placeholder={
+                    newDocPath.startsWith(PHENOMENA_DIR)
+                      ? '例如：奖励上涨，评估不涨'
+                      : '例如：Redis 分布式锁续期踩坑'
+                  }
                   value={newDocTitle}
                   onChange={(e) => setNewDocTitle(e.target.value)}
                 />

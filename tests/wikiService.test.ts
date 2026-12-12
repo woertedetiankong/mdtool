@@ -121,6 +121,57 @@ test('assets: image types only, Chinese topic names kept', async () => {
   );
 });
 
+test('tree: a note carries its first local image and the name under its 名字 heading', async () => {
+  const saved = await wiki.saveAsset('reward-flat', 'curves.png', Buffer.from('png').toString('base64'));
+  const body = [
+    '---',
+    'name: reward-flat',
+    'tags: [phenomenon, 症状/奖励涨成绩不涨]',
+    '---',
+    '',
+    '# 奖励上涨，评估不涨',
+    '',
+    '## 现象',
+    '',
+    '```md',
+    '![in a code block](../../assets/not-this.png)',
+    '```',
+    '',
+    '![remote](https://example.com/x.png)',
+    `![曲线](../../${saved.assetRelPath})`,
+    '',
+    '## 名字',
+    '',
+    '**过拟合训练集**（overfitting）。模型记住了训练题的答案。',
+    '',
+    '## 成因',
+    '',
+    '训练数据太少。',
+    '',
+  ].join('\n');
+  await wiki.writeDocument('topics/phenomena/reward-flat.md', body);
+  await wiki.writeDocument(
+    'topics/phenomena/no-picture.md',
+    '# 没有图\n\n![missing](../../assets/gone/none.png)\n![outside](../../../etc/secret.png)\n',
+  );
+
+  const files = new Map<string, { cover?: string; term?: string }>();
+  const walk = (nodes: ReturnType<WikiService['getTree']>) => {
+    for (const n of nodes) {
+      if (n.type === 'file') files.set(n.path, n);
+      if (n.children) walk(n.children);
+    }
+  };
+  walk(wiki.getTree());
+
+  const entry = files.get('topics/phenomena/reward-flat.md');
+  assert.equal(entry?.cover, saved.assetRelPath);
+  assert.equal(entry?.term, '过拟合训练集（overfitting）');
+  const bare = files.get('topics/phenomena/no-picture.md');
+  assert.equal(bare?.cover, undefined);
+  assert.equal(bare?.term, undefined);
+});
+
 test('every save is committed (nothing is left uncommitted in the wiki)', () => {
   const status = execFileSync('git', ['-C', wiki.wikiDir, 'status', '--porcelain'], {
     encoding: 'utf-8',
