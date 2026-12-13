@@ -15,6 +15,7 @@ import {
   pickDirectoryNative,
 } from './folderPicker.js';
 import { installWikiSkill } from './skillService.js';
+import { assetCsp } from '../shared/explainer.js';
 import { WikiError, WikiService } from './wikiService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -586,10 +587,11 @@ export async function createServer(options: ServerOptions) {
 
   // Serve local wiki assets dynamically from whichever wikiDir is currently active
   app.use('/wiki-assets', (req, res, next) => {
-    // Assets are user content on the app's own origin: never let one run as a page.
+    // Assets are user content on the app's own origin: never let one run as a page of that origin.
     // (`sandbox` only affects direct navigation; <img> and fetch() keep working.)
+    // The one exception is an animated explainer, whose script runs sandboxed and offline.
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('Content-Security-Policy', assetCsp(req.path));
     express.static(currentWikiDir, { fallthrough: true })(req, res, next);
   });
 

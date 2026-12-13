@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>动画图解</title>
+<!--
+  Animated explainer for an MDTool wiki. One file, no network, opens in any browser.
+
+  HOW TO USE THIS TEMPLATE
+  1. Copy it to <WIKI_DIR>/assets/<note-slug>/explainer.html (keep the name explainer.html).
+  2. Edit ONLY the block between "EDIT FROM HERE" and "EDIT UP TO HERE": the words (PAGE) and
+     the animations (SCENES). Leave the style and the two engine scripts as they are.
+  3. In the note, show one animation with
+        ![what the animation shows](../../assets/<note-slug>/explainer.html#<scene-id>)
+     Opened without a #scene-id the file is a full page with every entry.
+  4. Check it: explainer.html#still=1 shows every animation frozen at its key moment
+     (scene.still), which is the frame to screenshot and inspect.
+
+  Everything you put in PAGE is shown as plain text (no HTML).
+-->
+<style>
+:root {
+  --paper: #fbfcfb; --lane: #eef4f0; --card: #ffffff; --ink: #17211c; --muted: #56625b; --line: #d3dcd6;
+  --pine: #1d6b52; --pine-soft: #d6e9df; --rust: #a6480c; --rust-soft: #f6e3d2;
+  --font-display: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, "Times New Roman", serif;
+  --font-word: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Songti SC", serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #121815; --lane: #1a231f; --card: #212c27; --ink: #e4ebe6; --muted: #9aaaa1; --line: #33413a;
+    --pine: #6fcda8; --pine-soft: #1f4234; --rust: #eaa566; --rust-soft: #4a3220;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #121815; --lane: #1a231f; --card: #212c27; --ink: #e4ebe6; --muted: #9aaaa1; --line: #33413a;
+  --pine: #6fcda8; --pine-soft: #1f4234; --rust: #eaa566; --rust-soft: #4a3220;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 40px 24px 72px; display: flex; flex-direction: column; gap: 44px; }
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
+.top-text { flex: 1 1 420px; display: flex; flex-direction: column; gap: 10px; max-width: 660px; }
+h1 { margin: 0; font-family: var(--font-display); font-size: 2.3rem; line-height: 1.25; font-weight: 700; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); }
+.source { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.source a { color: var(--pine); }
+#toggle { min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 22px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+#toggle:hover { background: var(--lane); }
+#toggle:focus-visible, a:focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
+.thesis { margin: 0; padding: 18px 22px; background: var(--lane); border-radius: 10px; font-family: var(--font-display); font-size: 1.12rem; line-height: 1.85; max-width: 820px; }
+.groups { display: flex; flex-direction: column; gap: 52px; }
+.group { display: flex; flex-direction: column; gap: 28px; }
+.group > h2 { margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--ink); font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.group > h2 span { font-family: var(--font-body); font-size: 13px; font-weight: 400; color: var(--muted); }
+.entry { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 16px 32px; align-items: start; }
+.entry.wide { grid-template-columns: minmax(0, 1fr); }
+.entry.wide .entry-text { max-width: 660px; }
+.entry-text { display: flex; flex-direction: column; gap: 8px; }
+.entry h3 { margin: 0; font-family: var(--font-word); font-size: 1.6rem; line-height: 1.2; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.entry h3 .num { font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--paper); background: var(--ink); border-radius: 11px; min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; align-self: center; }
+.entry h3 .sub { font-family: var(--font-display); font-size: 1.05rem; font-weight: 400; color: var(--muted); }
+.gloss { margin: 0; }
+.box { margin: 0; padding: 10px 14px; background: var(--lane); border-radius: 6px; font-size: 14.5px; line-height: 1.65; }
+.box span { display: block; font-size: 12.5px; color: var(--muted); }
+.next { margin: 0; font-size: 14.5px; color: var(--pine); }
+.fig { margin: 0; }
+.fig.wide { overflow-x: auto; }
+.fig canvas { display: block; width: 100%; height: auto; border-radius: 10px; }
+.missing { margin: 0; padding: 16px; background: var(--rust-soft); color: var(--rust); border-radius: 8px; font-size: 14px; }
+footer { color: var(--muted); font-size: 14px; }
+/* Inside a note: one figure, nothing else. */
+html.embed .wrap { max-width: none; padding: 0; gap: 0; }
+html.embed .fig canvas { cursor: pointer; }
+@media (max-width: 780px) {
+  .wrap { padding: 28px 16px 56px; gap: 36px; }
+  h1 { font-size: 1.9rem; }
+  .entry { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script>
+/* ENGINE, part 1: what a scene can draw with. Do not edit. */
+'use strict';
+const LW = 348, LH = 280, GAP = 24, WIDE = LW * 2 + GAP;   // one lane is 348 x 280; a wide scene is 720 x H
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const seg = (t, a, b) => clamp((t - a) / (b - a));           // 0..1 progress of t through [a, b]
+const between = (t, a, b) => t >= a && t < b;
+const ease = (x) => x * x * (3 - 2 * x);
+const easeOut = (x) => 1 - (1 - x) * (1 - x);
+const lerp = (a, b, x) => a + (b - a) * x;
+const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
+const MONO = '"SF Mono", Menlo, Consolas, monospace';
+
+/* Colours by role, filled in for the current theme. on = what the term adds, bad = what goes wrong. */
+const P = { paper: '', lane: '', card: '', ink: '', muted: '', line: '', on: '', onSoft: '', bad: '', badSoft: '' };
+
+function kit(ctx) {
+  const g = {
+    ctx,
+    rect(x, y, w, h, o = {}) {                               // o: fill, stroke, lw, r (radius), dash
+      ctx.beginPath();
+      if (o.r) ctx.roundRect(x, y, w, h, o.r); else ctx.rect(x, y, w, h);
+      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
+      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.setLineDash(o.dash || []); ctx.stroke(); ctx.setLineDash([]); }
+    },
+    circle(x, y, r, o = {}) {                                // o: fill, stroke, lw
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
+      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.stroke(); }
+    },
+    line(x1, y1, x2, y2, o = {}) {                           // o: color, lw, cap, dash, dashOffset
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.strokeStyle = o.color || P.ink; ctx.lineWidth = o.lw || 1.5; ctx.lineCap = o.cap || 'round';
+      ctx.setLineDash(o.dash || []); ctx.lineDashOffset = o.dashOffset || 0; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    },
+    poly(pts, o = {}) {                                      // pts: [[x, y], ...]; o: close, fill, stroke, lw
+      ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      if (o.close) ctx.closePath();
+      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
+      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); }
+    },
+    text(s, x, y, o = {}) {                                  // o: size (default 12), weight, color, align, base, mono
+      ctx.font = `${o.weight || 400} ${o.size || 12}px ${o.mono ? MONO : SANS}`;
+      ctx.fillStyle = o.color || P.ink; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.base || 'alphabetic';
+      ctx.fillText(s, x, y);
+    },
+    check(x, y, s, color) { g.poly([[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.7]], { stroke: color, lw: 2.5 }); },
+    cross(x, y, s, color) { g.line(x - s, y - s, x + s, y + s, { color, lw: 2.5 }); g.line(x - s, y + s, x + s, y - s, { color, lw: 2.5 }); },
+    cursor(x, y) {                                           // a mouse pointer with its tip at (x, y)
+      g.poly([[x, y], [x, y + 17], [x + 4.5, y + 13], [x + 8, y + 20], [x + 11, y + 18.5], [x + 7.5, y + 12], [x + 13, y + 12]],
+             { close: true, fill: P.ink, stroke: P.paper, lw: 1.5 });
+    },
+    ring(x, y, p, color) {                                   // click ripple; p runs 0..1
+      if (p <= 0 || p >= 1) return;
+      ctx.globalAlpha = 1 - p; g.circle(x, y, 4 + p * 14, { stroke: color, lw: 2 }); ctx.globalAlpha = 1;
+    },
+    alpha(a, fn) { const prev = ctx.globalAlpha; ctx.globalAlpha = prev * clamp(a); fn(); ctx.globalAlpha = prev; },
+  };
+  return g;
+}
+
+/* A line with an arrowhead at (x2, y2). o as for g.line, plus head (size). */
+function arrow(g, x1, y1, x2, y2, o = {}) {
+  g.line(x1, y1, x2, y2, o);
+  const a = Math.atan2(y2 - y1, x2 - x1), s = o.head || 6;
+  g.poly([[x2 - s * Math.cos(a - 0.5), y2 - s * Math.sin(a - 0.5)], [x2, y2], [x2 - s * Math.cos(a + 0.5), y2 - s * Math.sin(a + 0.5)]], { stroke: o.color || P.ink, lw: o.lw || 1.5 });
+}
+
+/* The first p (0..1) of a polyline, with an arrowhead once it is complete. o: color, lw. */
+function trail(g, pts, p, o = {}) {
+  let total = 0; const lens = [];
+  for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); lens.push(l); total += l; }
+  let left = total * clamp(p); const out = [pts[0]];
+  for (let i = 1; i < pts.length && left > 0; i++) {
+    const f = Math.min(1, left / lens[i - 1]);
+    out.push([lerp(pts[i - 1][0], pts[i][0], f), lerp(pts[i - 1][1], pts[i][1], f)]); left -= lens[i - 1];
+  }
+  if (out.length > 1) g.poly(out, { stroke: o.color || P.ink, lw: o.lw || 2 });
+  if (p >= 1) { const a = pts[pts.length - 2], b = pts[pts.length - 1]; arrow(g, a[0], a[1], b[0], b[1], { color: o.color, lw: o.lw || 2 }); }
+}
+
+/* Position at time t along keys [[time, x, y], ...], eased between keys. */
+function along(keys, t) {
+  if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+  for (let i = 1; i < keys.length; i++) {
+    if (t <= keys[i][0]) { const p = ease(seg(t, keys[i - 1][0], keys[i][0])); return [lerp(keys[i - 1][1], keys[i][1], p), lerp(keys[i - 1][2], keys[i][2], p)]; }
+  }
+  const k = keys[keys.length - 1]; return [k[1], k[2]];
+}
+
+/* Like along, at constant speed; a fourth number on a key makes that step a hop of that height. */
+function walk(keys, t) {
+  if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+  for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) {
+    const a = keys[i - 1], b = keys[i], p = seg(t, a[0], b[0]);
+    return [lerp(a[1], b[1], p), lerp(a[2], b[2], p) - (b[3] ? Math.sin(Math.PI * p) * b[3] : 0)];
+  }
+  const k = keys[keys.length - 1]; return [k[1], k[2]];
+}
+
+/* A strip of frames with a playhead. o: from, n, cell (seconds per frame), y, label, labelColor,
+   and optionally mark: [start, end] with markFill, markStroke to shade the frames a technique adds. */
+function filmstrip(g, t, o) {
+  const w = 15, x0 = 24;
+  for (let i = 0; i < o.n; i++) {
+    const a = o.from + i * o.cell, cur = t >= a && t < a + o.cell;
+    const marked = o.mark && a >= o.mark[0] - 1e-6 && a < o.mark[1] - 1e-6;
+    g.rect(x0 + i * w, o.y, w - 3, 16, { fill: marked ? o.markFill : cur ? P.muted : null, stroke: marked ? o.markStroke : P.line, lw: 1.2, r: 2 });
+    if (cur && marked) g.rect(x0 + i * w + 3, o.y + 4, w - 9, 8, { fill: o.markStroke, r: 1 });
+  }
+  g.text(o.label, x0, o.y + 34, { size: 11, color: o.labelColor });
+}
+</script>
+
+<script>
+/* ==================== EDIT FROM HERE ==================== */
+
+/* The words. Plain text only.
+   - sections[].entries[].id must match a key in SCENES and is what a note puts after the #.
+   - Optional: lede, source, thesis, footer, numbered, and per entry sub, box, next.
+   - alt says what the two lanes show, for readers who cannot see the animation. */
+const PAGE = {
+  lang: 'zh-CN',
+  title: '示例：一个词的动画图解',
+  lede: '每个词配一段循环动画。左边是没有它的样子，右边是有它的样子。',
+  source: { label: '来源：', text: '示例', href: '' },
+  thesis: '',
+  numbered: false,
+  sections: [
+    { title: '游戏手感', note: '1 个词', entries: [
+      { id: 'hitstop', term: 'hitstop', sub: '顿帧',
+        gloss: '攻击命中的瞬间，双方定住几帧，这一下就显得有分量。',
+        box: { label: '可以这样对 AI 说', text: '命中时加 6 帧 hitstop，重击再长一些。' },
+        next: '',
+        alt: '方块撞上目标：左边一碰就弹开，右边先定住几帧再弹开' },
+    ] },
+  ],
+  footer: '动画放慢了速度，画面里的帧数只用来说明先后关系。',
+};
+
+/* The animations, one per entry id.
+   Two-lane scene (the usual kind): { D, still, labels: [left, right], draw(g, t, on) }
+     D      loop length in seconds
+     still  the moment (seconds) that shows the point best; used for stills and reduced motion
+     labels the two lane titles: without the thing, with the thing
+     draw   called twice per frame, on = false for the left lane and true for the right.
+            Draw in a 348 x 280 box; keep clear of the top 32 units, where the lane title goes.
+            Both lanes show the same event on the same clock and differ only in what the term changes.
+   Wide scene (one picture, for an overview): { wide: true, H, D, still, draw(g, t) }, drawn in 720 x H.
+
+   Inside draw: t is seconds since the loop began; draw the whole frame from t alone (no state kept
+   between frames). Use g.rect / circle / line / poly / text / check / cross / cursor / ring / alpha,
+   the helpers arrow, trail, along, walk, filmstrip, seg, between, ease, easeOut, lerp, clamp,
+   and the colours P.ink, P.muted, P.line, P.card, P.lane, P.paper, P.on, P.onSoft, P.bad, P.badSoft.
+   Text no smaller than size 9.5; nothing may overlap or leave the box at any moment. */
+const SCENES = {
+  hitstop: { D: 4.6, still: 1.12, labels: ['没有 hitstop', '有 hitstop'], draw(g, t, on) {
+    const hit = 1.0, stop = on ? 0.3 : 0, rel = hit + stop, base = 164;
+    const frozen = on && t >= hit && t < rel, shake = frozen ? Math.sin(t * 95) * 2.5 : 0;
+    g.line(16, base, 332, base, { color: P.line });
+    const ax = t < 0.5 ? 30 : t < hit ? lerp(30, 148, seg(t, 0.5, hit) ** 2) : t < rel ? 148 : lerp(148, 132, easeOut(seg(t, rel, rel + 0.3)));
+    g.rect(ax + shake, base - 44, 44, 44, { fill: P.ink, r: 4 });
+    const tx = t < rel ? 192 : 192 + 96 * easeOut(seg(t, rel, rel + 0.6)), sq = frozen ? 8 : 0;
+    g.rect(tx + shake, base - 44 - sq * 0.5, 44 - sq, 44 + sq * 0.5, { fill: on ? P.on : P.muted, r: 4 });
+    if (t >= hit && t < rel + 0.15) for (let i = 0; i < 5; i++) {
+      const a = -1.2 + i * 0.6; g.line(192 + Math.cos(a) * 10, base - 22 + Math.sin(a) * 10, 192 + Math.cos(a) * 24, base - 22 + Math.sin(a) * 24, { color: P.ink, lw: 2 });
+    }
+    filmstrip(g, t, { from: 0.5, n: 20, cell: 0.1, y: 206, mark: on ? [hit, rel] : null, markFill: P.onSoft, markStroke: P.on,
+                      label: on ? '命中后定住这几帧，再弹开' : '一碰就弹开，没有停顿', labelColor: on ? P.on : P.muted });
+  } },
+};
+
+/* ==================== EDIT UP TO HERE ==================== */
+</script>
+
+<script>
+/* ENGINE, part 2: builds the page from PAGE and plays SCENES. Do not edit. */
+(() => {
+  'use strict';
+  const root = document.documentElement, app = document.getElementById('app');
+  const tokens = location.hash.replace(/^#/, '').split('&').filter(Boolean);
+  const only = tokens.find((s) => !s.includes('=')) || '';            // #scene-id: show that one figure
+  const param = (k) => { const hit = tokens.find((s) => s.startsWith(k + '=')); return hit ? hit.slice(k.length + 1) : ''; };
+  if (param('theme') === 'dark' || param('theme') === 'light') root.dataset.theme = param('theme');
+  if (PAGE.lang) root.lang = PAGE.lang;
+  if (PAGE.title) document.title = PAGE.title;
+
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const sections = PAGE.sections || [], entries = sections.flatMap((s) => s.entries || []);
+
+  function figure(entry) {
+    const scene = SCENES[entry.id], fig = el('figure', 'fig' + (scene && scene.wide ? ' wide' : ''));
+    if (!scene) { fig.append(el('p', 'missing', `没有找到这段动画：${entry.id}`)); return fig; }
+    const canvas = el('canvas'); canvas.dataset.scene = entry.id;
+    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', entry.alt || entry.term || entry.id);
+    fig.append(canvas); return fig;
+  }
+
+  let button = null;
+  if (only) {
+    root.classList.add('embed');
+    const entry = entries.find((e) => e.id === only) || (SCENES[only] ? { id: only } : null);
+    app.append(entry ? figure(entry) : el('p', 'missing', `这个文件里没有 ${only}。可用的有：${entries.map((e) => e.id).join('、')}`));
+  } else {
+    const top = el('header', 'top'), text = el('div', 'top-text');
+    text.append(el('h1', '', PAGE.title || ''));
+    if (PAGE.lede) text.append(el('p', 'lede', PAGE.lede));
+    if (PAGE.source && (PAGE.source.text || PAGE.source.href)) {
+      const p = el('p', 'source', PAGE.source.label || '');
+      if (/^https?:\/\//.test(PAGE.source.href || '')) { const a = el('a', '', PAGE.source.text || PAGE.source.href); a.href = PAGE.source.href; p.append(a); }
+      else p.append(PAGE.source.text || '');
+      text.append(p);
+    }
+    button = el('button'); button.id = 'toggle'; button.type = 'button';
+    top.append(text, button); app.append(top);
+    if (PAGE.thesis) app.append(el('p', 'thesis', PAGE.thesis));
+    const main = el('main', 'groups'); let n = 0;
+    sections.forEach((s) => {
+      const group = el('section', 'group');
+      if (s.title) { const h2 = el('h2', '', s.title + ' '); if (s.note) h2.append(el('span', '', s.note)); group.append(h2); }
+      (s.entries || []).forEach((e) => {
+        const scene = SCENES[e.id], article = el('article', 'entry' + (scene && scene.wide ? ' wide' : '')); article.id = e.id;
+        const words = el('div', 'entry-text'), h3 = el('h3');
+        if (PAGE.numbered) h3.append(el('span', 'num', String(++n)));
+        h3.append(e.term || e.id); if (e.sub) h3.append(' ', el('span', 'sub', e.sub));
+        words.append(h3);
+        if (e.gloss) words.append(el('p', 'gloss', e.gloss));
+        if (e.box && e.box.text) { const p = el('p', 'box'); if (e.box.label) p.append(el('span', '', e.box.label)); p.append(e.box.text); words.append(p); }
+        if (e.next) words.append(el('p', 'next', e.next));
+        article.append(words, figure(e)); group.append(article);
+      });
+      main.append(group);
+    });
+    app.append(main);
+    if (PAGE.footer) app.append(el('footer', '', PAGE.footer));
+  }
+
+  function readPalette() {
+    const cs = getComputedStyle(root), v = (n) => cs.getPropertyValue(n).trim();
+    Object.assign(P, { paper: v('--paper'), lane: v('--lane'), card: v('--card'), ink: v('--ink'), muted: v('--muted'),
+                       line: v('--line'), on: v('--pine'), onSoft: v('--pine-soft'), bad: v('--rust'), badSoft: v('--rust-soft') });
+  }
+
+  const items = [...document.querySelectorAll('canvas[data-scene]')].map((canvas) => ({
+    canvas, scene: SCENES[canvas.dataset.scene], ctx: canvas.getContext('2d'), visible: true, stacked: false, scale: 1, failed: false,
+  }));
+
+  function size(it) {
+    const wide = !!it.scene.wide;
+    let cssW = it.canvas.parentElement.clientWidth || WIDE;
+    if (wide) { cssW = Math.max(cssW, 640); it.canvas.style.width = cssW + 'px'; }
+    it.stacked = !wide && cssW < 560;                         // narrow screens: the two lanes stack
+    const uw = it.stacked ? LW : WIDE, uh = wide ? it.scene.H : it.stacked ? LH * 2 + GAP : LH;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    it.scale = (cssW / uw) * dpr;
+    it.canvas.width = Math.round(cssW * dpr); it.canvas.height = Math.round((cssW * uh / uw) * dpr);
+    it.canvas.style.aspectRatio = `${uw} / ${uh}`;
+  }
+
+  function paint(it, t) {
+    const { ctx, scene } = it, g = it.g || (it.g = kit(ctx));
+    ctx.setTransform(it.scale, 0, 0, it.scale, 0, 0);
+    ctx.clearRect(0, 0, WIDE, Math.max(LH * 2 + GAP, scene.H || 0));
+    if (scene.wide) {
+      ctx.save(); ctx.beginPath(); ctx.roundRect(0, 0, WIDE, scene.H, 10); ctx.clip();
+      ctx.fillStyle = P.lane; ctx.fillRect(0, 0, WIDE, scene.H); scene.draw(g, t); ctx.restore(); return;
+    }
+    [false, true].forEach((on, i) => {
+      ctx.save();
+      ctx.translate(it.stacked ? 0 : i * (LW + GAP), it.stacked ? i * (LH + GAP) : 0);
+      ctx.beginPath(); ctx.roundRect(0, 0, LW, LH, 10); ctx.clip();
+      ctx.fillStyle = P.lane; ctx.fillRect(0, 0, LW, LH);
+      scene.draw(g, t, on);
+      g.text(scene.labels[i], 16, 24, { size: 12, weight: 600, color: on ? P.on : P.muted });
+      ctx.restore();
+    });
+  }
+
+  let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let stills = !playing || param('still') === '1', clock = 0, last = null;
+  if (stills) playing = false;
+  const label = () => { if (button) { button.textContent = playing ? '暂停动画' : '播放动画'; button.setAttribute('aria-pressed', String(!playing)); } };
+  const toggle = () => { playing = !playing; stills = false; label(); };
+
+  function frame(now) {
+    if (last !== null && playing) clock += Math.min((now - last) / 1000, 0.1);
+    last = now;
+    for (const it of items) {
+      if (!it.visible || it.failed) continue;
+      try { paint(it, stills ? it.scene.still || 0 : clock % it.scene.D); }
+      catch (err) { it.failed = true; console.error(`scene ${it.canvas.dataset.scene}:`, err); }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  if (button) button.addEventListener('click', toggle);
+  if (only) items.forEach((it) => it.canvas.addEventListener('click', toggle));
+  const refresh = () => { readPalette(); items.forEach(size); };
+  window.addEventListener('resize', refresh);
+  window.addEventListener('hashchange', () => location.reload());
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readPalette);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((seen) => seen.forEach((e) => { const it = items.find((i) => i.canvas === e.target); if (it) it.visible = e.isIntersecting; }), { rootMargin: '200px' });
+    items.forEach((it) => io.observe(it.canvas));
+  }
+  // Inside a note the page reports its height, so the frame around it can fit.
+  if (window.parent !== window) {
+    const report = () => window.parent.postMessage({ type: 'mdtool-explainer', scene: only, height: Math.ceil(app.getBoundingClientRect().height) }, '*');
+    if ('ResizeObserver' in window) new ResizeObserver(report).observe(app);
+    window.addEventListener('load', report);
+  }
+  window.__explainer = { stills(v) { stills = v; if (v) playing = false; items.forEach((it) => { it.visible = true; }); label(); }, scenes: Object.keys(SCENES) };
+  label(); refresh(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

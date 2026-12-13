@@ -55,16 +55,34 @@ export function getSkillTargets(): SkillTarget[] {
   ];
 }
 
-export function installWikiSkill(wikiDir: string, installAll = false): string[] {
+/**
+ * Install the skill into each agent's skills folder: SKILL.md with its placeholders filled in
+ * ({{WIKI_DIR}}, and {{SKILL_DIR}} = the folder it lands in), plus the files that sit beside it
+ * in skills/wiki/ (such as the explainer template), copied as they are.
+ */
+export function installWikiSkill(
+  wikiDir: string,
+  installAll = false,
+  targets: SkillTarget[] = getSkillTargets(),
+): string[] {
   const templatePath = findSkillTemplatePath();
+  const sourceDir = path.dirname(templatePath);
   const rawTemplate = fs.readFileSync(templatePath, 'utf-8');
-  const rendered = rawTemplate.replaceAll('{{WIKI_DIR}}', wikiDir.replace(/\\/g, '/'));
+  const companions = fs
+    .readdirSync(sourceDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name !== 'SKILL.md' && !entry.name.startsWith('.'))
+    .map((entry) => entry.name);
 
   const installed: string[] = [];
-  for (const target of getSkillTargets()) {
+  for (const target of targets) {
     if (target.alwaysInstall || installAll || fs.existsSync(target.detectDir)) {
-      fs.mkdirSync(path.dirname(target.destFile), { recursive: true });
+      const destDir = path.dirname(target.destFile);
+      const rendered = rawTemplate
+        .replaceAll('{{WIKI_DIR}}', wikiDir.replace(/\\/g, '/'))
+        .replaceAll('{{SKILL_DIR}}', destDir.replace(/\\/g, '/'));
+      fs.mkdirSync(destDir, { recursive: true });
       fs.writeFileSync(target.destFile, rendered, 'utf-8');
+      for (const name of companions) fs.copyFileSync(path.join(sourceDir, name), path.join(destDir, name));
       installed.push(`${target.label}: ${target.destFile}`);
     }
   }

@@ -138,6 +138,7 @@ test('tree: a note carries its first local image and the name under its 名字 h
     '```',
     '',
     '![remote](https://example.com/x.png)',
+    '![动画不算封面](../../assets/reward-flat/explainer.html#overfit)',
     `![曲线](../../${saved.assetRelPath})`,
     '',
     '## 名字',

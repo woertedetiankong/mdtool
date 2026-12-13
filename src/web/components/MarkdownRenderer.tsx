@@ -42,6 +42,8 @@ import {
 } from '../utils/markdownMeta';
 import { MermaidBlock } from './MermaidBlock';
 import { SvgBlock } from './SvgBlock';
+import { ExplainerFrame } from './ExplainerFrame';
+import { explainerScene, isExplainerPath } from '../../shared/explainer';
 
 interface MarkdownRendererProps {
   content: string;
@@ -281,7 +283,8 @@ function MdParagraph({ children, node, ...props }: React.JSX.IntrinsicElements['
     firstChild.type === 'element' &&
     firstChild.tagName === 'img' &&
     typeof firstChild.properties?.src === 'string' &&
-    /\.excalidraw\.svg(\?.*)?$/i.test(firstChild.properties.src)
+    (/\.excalidraw\.svg(\?.*)?$/i.test(firstChild.properties.src) ||
+      isExplainerPath(firstChild.properties.src))
   ) {
     return <>{children}</>;
   }
@@ -296,6 +299,7 @@ function MdImage({
 }: React.JSX.IntrinsicElements['img'] & ExtraProps) {
   const {
     docPath,
+    theme,
     assetVersion,
     originMermaidMap,
     openLightbox,
@@ -304,6 +308,24 @@ function MdImage({
   } = useMd();
 
   const rawSrc = typeof src === 'string' ? src : '';
+
+  // An animated explainer written under assets/: played in a sandboxed frame, one scene per embed.
+  if (rawSrc && isExplainerPath(rawSrc) && !/^(https?:|data:)/i.test(rawSrc)) {
+    const filePart = rawSrc.split(/[?#]/)[0];
+    const relPath = filePart.startsWith('/wiki-assets/')
+      ? safeDecode(filePart.slice('/wiki-assets/'.length))
+      : resolveWikiRelativePath(docPath, safeDecode(filePart));
+    const url = `/wiki-assets/${relPath.split('/').map(encodeURIComponent).join('/')}`;
+    return (
+      <ExplainerFrame
+        src={assetVersion ? `${url}?v=${assetVersion}` : url}
+        scene={explainerScene(rawSrc)}
+        title={alt || '动画图解'}
+        theme={theme}
+      />
+    );
+  }
+
   let resolvedSrc = rawSrc;
   let assetRelPath = '';
 

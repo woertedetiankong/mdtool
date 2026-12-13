@@ -7,6 +7,7 @@ import {
   parseFrontmatter,
   type DocFrontmatter,
 } from '../shared/frontmatter.js';
+import { isExplainerPath } from '../shared/explainer.js';
 import { rewriteWikiLinks } from './wikiContent.js';
 import { GitService } from './gitService.js';
 
@@ -122,7 +123,7 @@ function extractGalleryMeta(body: string): { coverRaw?: string; term?: string } 
     if (inFence) continue;
     if (!coverRaw) {
       const img = line.match(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?/);
-      if (img && !/^(https?:|data:)/i.test(img[1])) coverRaw = img[1];
+      if (img && !/^(https?:|data:)/i.test(img[1]) && !isExplainerPath(img[1])) coverRaw = img[1];
     }
     const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
     if (heading) {

@@ -1772,3 +1772,50 @@ textarea {
 .atlas-drawer .backlinks-card {
   margin-top: 26px;
 }
+
+/* ----- Animated explainer played inside a note ----- */
+.explainer-embed {
+  margin: 1.5em 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.explainer-embed iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 720 / 280;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+}
+
+.explainer-embed iframe.explainer-embed-page {
+  aspect-ratio: auto;
+  height: 640px;
+  border: 1px solid var(--border);
+}
+
+.explainer-embed figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.explainer-embed figcaption a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.explainer-embed figcaption a:hover {
+  color: var(--accent);
+}
