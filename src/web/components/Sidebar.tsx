@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -8,6 +8,7 @@ import {
   Folder,
   FolderCog,
   FolderOpen,
+  Inbox,
   LayoutGrid,
   MoonStar,
   Plus,
@@ -29,6 +30,8 @@ interface SidebarProps {
   onSelect: (path: string) => void;
   onOpenSearch: () => void;
   onNewDoc: () => void;
+  /** A `.mdpack` file the user picked to preview and maybe save. */
+  onImportPack: (file: File) => void;
   onRefresh: () => void;
   onOpenDirSettings: () => void;
   onOpenDream: () => void;
@@ -54,11 +57,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelect,
   onOpenSearch,
   onNewDoc,
+  onImportPack,
   onRefresh,
   onOpenDirSettings,
   onOpenDream,
 }) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const packInputRef = useRef<HTMLInputElement>(null);
   const [onlyConflicts, setOnlyConflicts] = useState(false);
 
   const conflictNodes = useMemo(() => collectConflictNodes(tree), [tree]);
@@ -144,6 +149,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Plus size={14} />
           <span>新建笔记</span>
         </button>
+        <button
+          className="btn btn-sm"
+          onClick={() => packInputRef.current?.click()}
+          title="打开别人发给你的 .mdpack 分享文件：先预览，再决定是否保存（也可以把文件直接拖进窗口）"
+        >
+          <Inbox size={14} />
+          <span>导入分享</span>
+        </button>
+        <input
+          ref={packInputRef}
+          type="file"
+          accept=".mdpack"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onImportPack(file);
+            e.target.value = '';
+          }}
+        />
         {conflictNodes.length > 0 && (
           <button
             className={`btn btn-sm ${onlyConflicts ? 'btn-warning-active' : ''}`}

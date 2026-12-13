@@ -40,6 +40,10 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: true,
       },
+      '/inbox-assets': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
     },
   },
 });

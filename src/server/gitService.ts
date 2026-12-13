@@ -77,6 +77,27 @@ export class GitService {
     }
   }
 
+  /**
+   * Commit exactly `paths` (relative to the wiki), leaving every other change, staged or not,
+   * out of the commit. Paths are taken literally (no pathspec magic or globs).
+   */
+  async commitPaths(paths: string[], message: string): Promise<{ committed: boolean; hash?: string }> {
+    if (paths.length === 0) return { committed: false };
+    try {
+      await this.ensureRepo();
+      await this.runGit(['--literal-pathspecs', 'add', '--', ...paths]);
+      const status = await this.runGit(['--literal-pathspecs', 'status', '--porcelain', '--', ...paths]);
+      if (!status.stdout.trim()) {
+        return { committed: false };
+      }
+      await this.runGit(['--literal-pathspecs', 'commit', '-m', message, '--only', '--', ...paths]);
+      const rev = await this.runGit(['rev-parse', '--short', 'HEAD']);
+      return { committed: true, hash: rev.stdout.trim() };
+    } catch {
+      return { committed: false };
+    }
+  }
+
   /** Full hash of the current HEAD commit, or undefined when the repo has no commits yet. */
   async getHeadHash(): Promise<string | undefined> {
     try {

@@ -17,6 +17,8 @@ import {
   Copy,
   Download,
   Flame,
+  ImageOff,
+  Inbox,
   Info,
   Lightbulb,
   Link2,
@@ -44,6 +46,7 @@ import { MermaidBlock } from './MermaidBlock';
 import { SvgBlock } from './SvgBlock';
 import { ExplainerFrame } from './ExplainerFrame';
 import { explainerScene, isExplainerPath } from '../../shared/explainer';
+import { UNSIGNED } from '../../shared/notePack';
 
 interface MarkdownRendererProps {
   content: string;
@@ -52,6 +55,16 @@ interface MarkdownRendererProps {
   slugMap?: Record<string, string>;
   backlinks?: BacklinkItem[];
   assetVersion?: number;
+  /**
+   * URL prefix that wiki-relative asset paths are served under. Defaults to `/wiki-assets/`; the
+   * preview of a received note pack points it at the pack's holding folder instead.
+   */
+  assetBase?: string;
+  /**
+   * Set when the content is someone else's note shown before it is saved (the preview of a
+   * received pack). It is then treated as a shared note whatever its own frontmatter says.
+   */
+  receivedFrom?: { from: string; preview?: boolean };
   onNavigateDoc?: (targetPath: string) => void;
   onClickTag?: (tag: string) => void;
   onEditMermaid?: (blockIndex: number, code: string) => void;
@@ -171,6 +184,12 @@ interface MdContextValue {
   theme: 'light' | 'dark';
   slugMap: Record<string, string>;
   assetVersion: number;
+  assetBase: string;
+  /**
+   * The note was written by someone else (a received pack, or `origin: shared`): diagrams are
+   * drawn as images, remote images wait for a click, and diagram editing is not offered.
+   */
+  fromOthers: boolean;
   originMermaidMap: Record<string, string>;
   openLightbox: (src: string) => void;
   onNavigateDoc?: MarkdownRendererProps['onNavigateDoc'];
@@ -301,6 +320,8 @@ function MdImage({
     docPath,
     theme,
     assetVersion,
+    assetBase,
+    fromOthers,
     originMermaidMap,
     openLightbox,
     onEditExcalidrawAsset,
@@ -309,13 +330,18 @@ function MdImage({
 
   const rawSrc = typeof src === 'string' ? src : '';
 
+  // Someone else's note does not get to make this browser call their server: ask first
+  if (fromOthers && /^https?:/i.test(rawSrc)) {
+    return <RemoteImage src={rawSrc} alt={alt || ''} onOpen={openLightbox} />;
+  }
+
   // An animated explainer written under assets/: played in a sandboxed frame, one scene per embed.
   if (rawSrc && isExplainerPath(rawSrc) && !/^(https?:|data:)/i.test(rawSrc)) {
     const filePart = rawSrc.split(/[?#]/)[0];
     const relPath = filePart.startsWith('/wiki-assets/')
       ? safeDecode(filePart.slice('/wiki-assets/'.length))
       : resolveWikiRelativePath(docPath, safeDecode(filePart));
-    const url = `/wiki-assets/${relPath.split('/').map(encodeURIComponent).join('/')}`;
+    const url = `${assetBase}${relPath.split('/').map(encodeURIComponent).join('/')}`;
     return (
       <ExplainerFrame
         src={assetVersion ? `${url}?v=${assetVersion}` : url}
@@ -331,9 +357,12 @@ function MdImage({
 
   if (resolvedSrc && !/^(https?:|data:|\/wiki-assets\/)/i.test(resolvedSrc)) {
     assetRelPath = resolveWikiRelativePath(docPath, safeDecode(resolvedSrc));
-    resolvedSrc = `/wiki-assets/${assetRelPath.split('/').map(encodeURIComponent).join('/')}`;
+    resolvedSrc = `${assetBase}${assetRelPath.split('/').map(encodeURIComponent).join('/')}`;
   } else if (resolvedSrc.startsWith('/wiki-assets/')) {
     assetRelPath = safeDecode(resolvedSrc.slice('/wiki-assets/'.length).split('?')[0]);
+    if (assetBase !== '/wiki-assets/') {
+      resolvedSrc = `${assetBase}${resolvedSrc.slice('/wiki-assets/'.length)}`;
+    }
   }
 
   const isExcalidraw = /\.excalidraw\.svg(\?.*)?$/i.test(rawSrc);
@@ -417,6 +446,42 @@ function MdImage({
   );
 }
 
+function remoteHost(src: string): string {
+  try {
+    return new URL(src).host || src.slice(0, 60);
+  } catch {
+    return src.slice(0, 60);
+  }
+}
+
+/** A remote image in a note from someone else: names the host, loads only when asked. */
+function RemoteImage({ src, alt, onOpen }: { src: string; alt: string; onOpen: (src: string) => void }) {
+  const [load, setLoad] = useState(false);
+  if (load) {
+    return <img src={src} alt={alt} referrerPolicy="no-referrer" onClick={() => onOpen(src)} />;
+  }
+  return (
+    <span className="remote-image" title={src}>
+      <ImageOff size={14} />
+      <span>
+        外部图片{alt ? `「${alt}」` : ''}，来自 <strong>{remoteHost(src)}</strong>，未自动加载
+      </span>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={(e) => {
+          // The image may sit inside a link: load it, do not follow the link
+          e.preventDefault();
+          e.stopPropagation();
+          setLoad(true);
+        }}
+      >
+        加载这张图
+      </button>
+    </span>
+  );
+}
+
 function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & ExtraProps) {
   const childArray = React.Children.toArray(children).filter(
     (c) => !(typeof c === 'string' && c.trim() === ''),
@@ -473,7 +538,7 @@ function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & 
 }
 
 function MdPre({ children, node }: React.JSX.IntrinsicElements['pre'] & ExtraProps) {
-  const { theme, onEditMermaid, onOpenMermaidWhiteboard, onEditSvg } = useMd();
+  const { theme, fromOthers, onEditMermaid, onOpenMermaidWhiteboard, onEditSvg } = useMd();
   const child = React.Children.toArray(children)[0];
   if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child)) {
     const cls = child.props.className || '';
@@ -486,6 +551,7 @@ function MdPre({ children, node }: React.JSX.IntrinsicElements['pre'] & ExtraPro
         <MermaidBlock
           code={rawCode}
           theme={theme}
+          isolated={fromOthers}
           onEdit={onEditMermaid && hasIndex ? () => onEditMermaid(blockIndex, rawCode) : undefined}
           onOpenWhiteboard={
             onOpenMermaidWhiteboard && hasIndex
@@ -500,6 +566,7 @@ function MdPre({ children, node }: React.JSX.IntrinsicElements['pre'] & ExtraPro
       return (
         <SvgBlock
           code={rawCode}
+          isolated={fromOthers}
           onEdit={onEditSvg && hasIndex ? () => onEditSvg(blockIndex, rawCode) : undefined}
         />
       );
@@ -541,6 +608,8 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   slugMap = {},
   backlinks = [],
   assetVersion = 0,
+  assetBase = '/wiki-assets/',
+  receivedFrom,
   onNavigateDoc,
   onClickTag,
   onEditMermaid,
@@ -582,6 +651,15 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       (frontmatter.tags && frontmatter.tags.length > 0),
   );
 
+  // A received pack in preview is someone else's whatever it claims; a saved note is when the
+  // importer marked it so (it always does, see applyProvenance on the server)
+  const sharedBy = receivedFrom
+    ? { from: receivedFrom.from || UNSIGNED, received: '', preview: Boolean(receivedFrom.preview) }
+    : frontmatter.origin === 'shared'
+      ? { from: frontmatter.shared_from || UNSIGNED, received: frontmatter.shared_received || '', preview: false }
+      : null;
+  const isShared = sharedBy !== null;
+
   // Headings found by the last parse; reported to the parent after render
   const headingsRef = useRef<TocHeading[]>([]);
   const rehypePlugins = useMemo(() => {
@@ -603,20 +681,25 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       theme,
       slugMap,
       assetVersion,
+      assetBase,
+      fromOthers: isShared,
       originMermaidMap,
       openLightbox,
       onNavigateDoc,
-      onEditMermaid,
-      onOpenMermaidWhiteboard,
-      onEditSvg,
-      onEditExcalidrawAsset,
-      onRestoreMermaidFromWhiteboard,
+      // Diagram editors draw the code live, so they are not offered for someone else's note
+      onEditMermaid: isShared ? undefined : onEditMermaid,
+      onOpenMermaidWhiteboard: isShared ? undefined : onOpenMermaidWhiteboard,
+      onEditSvg: isShared ? undefined : onEditSvg,
+      onEditExcalidrawAsset: isShared ? undefined : onEditExcalidrawAsset,
+      onRestoreMermaidFromWhiteboard: isShared ? undefined : onRestoreMermaidFromWhiteboard,
     }),
     [
       docPath,
       theme,
       slugMap,
       assetVersion,
+      assetBase,
+      isShared,
       originMermaidMap,
       openLightbox,
       onNavigateDoc,
@@ -630,6 +713,17 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
   return (
     <>
+      {sharedBy && (
+        <div className="shared-banner" role="note">
+          <Inbox size={15} />
+          <span>
+            这篇笔记来自 <strong>{sharedBy.from}</strong> 的分享
+            {sharedBy.preview ? '（预览，尚未保存）' : sharedBy.received ? `，${sharedBy.received} 收到` : ''}。
+            署名由对方自己填写；内容是对方写的，仅供参考。
+          </span>
+        </div>
+      )}
+
       {hasFrontmatter && (
         <div className="frontmatter-card">
           {frontmatter.description && (

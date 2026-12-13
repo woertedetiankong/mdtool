@@ -25,6 +25,20 @@ export function findSkillTemplatePath(): string {
   return found;
 }
 
+/**
+ * An absolute command that runs this copy of the `mdtool` CLI from any folder and any agent's
+ * shell (no reliance on PATH): this Node binary plus the built CLI, or tsx plus the source when
+ * the project has not been built.
+ */
+export function resolveCliCommand(): string {
+  const root = path.resolve(path.dirname(findSkillTemplatePath()), '..', '..');
+  const quote = (p: string) => `"${p}"`;
+  const built = path.join(root, 'dist', 'cli', 'index.js');
+  if (fs.existsSync(built)) return `${quote(process.execPath)} ${quote(built)}`;
+  const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  return `${quote(process.execPath)} ${quote(tsx)} ${quote(path.join(root, 'src', 'cli', 'index.ts'))}`;
+}
+
 export function getSkillTargets(): SkillTarget[] {
   const home = os.homedir();
   return [
@@ -57,13 +71,15 @@ export function getSkillTargets(): SkillTarget[] {
 
 /**
  * Install the skill into each agent's skills folder: SKILL.md with its placeholders filled in
- * ({{WIKI_DIR}}, and {{SKILL_DIR}} = the folder it lands in), plus the files that sit beside it
- * in skills/wiki/ (such as the explainer template), copied as they are.
+ * ({{WIKI_DIR}}, {{SKILL_DIR}} = the folder it lands in, {{MDTOOL_CLI}} = an absolute command
+ * for the CLI), plus the files that sit beside it in skills/wiki/ (such as the explainer
+ * template), copied as they are.
  */
 export function installWikiSkill(
   wikiDir: string,
   installAll = false,
   targets: SkillTarget[] = getSkillTargets(),
+  cliCommand: string = resolveCliCommand(),
 ): string[] {
   const templatePath = findSkillTemplatePath();
   const sourceDir = path.dirname(templatePath);
@@ -79,7 +95,8 @@ export function installWikiSkill(
       const destDir = path.dirname(target.destFile);
       const rendered = rawTemplate
         .replaceAll('{{WIKI_DIR}}', wikiDir.replace(/\\/g, '/'))
-        .replaceAll('{{SKILL_DIR}}', destDir.replace(/\\/g, '/'));
+        .replaceAll('{{SKILL_DIR}}', destDir.replace(/\\/g, '/'))
+        .replaceAll('{{MDTOOL_CLI}}', cliCommand);
       fs.mkdirSync(destDir, { recursive: true });
       fs.writeFileSync(target.destFile, rendered, 'utf-8');
       for (const name of companions) fs.copyFileSync(path.join(sourceDir, name), path.join(destDir, name));

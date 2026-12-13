@@ -2,7 +2,7 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expandHome, saveConfig } from './config.js';
+import { INBOX_DIR, expandHome, loadConfig, saveConfig, saveShareSignature } from './config.js';
 import {
   applyDreamProposal,
   getDreamStatus,
@@ -14,8 +14,20 @@ import {
   listDirectories,
   pickDirectoryNative,
 } from './folderPicker.js';
+import {
+  buildExport,
+  cleanupInbox,
+  discardStaged,
+  loadStaged,
+  savePack,
+  stagePack,
+  stagedFilesDir,
+  summarizePack,
+  validatePack,
+} from './shareService.js';
 import { installWikiSkill } from './skillService.js';
 import { assetCsp } from '../shared/explainer.js';
+import { PACK_LIMITS } from '../shared/notePack.js';
 import { WikiError, WikiService } from './wikiService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -89,12 +101,33 @@ export interface ServerOptions {
   wikiDir: string;
   port: number;
   host?: string;
+  /** Holding folder for received note packs (default: inbox/ in MDTool's config folder). */
+  inboxDir?: string;
+}
+
+/** A list of strings from a request body; anything else becomes an empty list. */
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+/** Content-Disposition for a download name that may hold non-ASCII letters. */
+function attachmentHeader(fileName: string): string {
+  const ascii = fileName.replace(/[^A-Za-z0-9._-]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
 export async function createServer(options: ServerOptions) {
   let currentWikiDir = expandHome(options.wikiDir);
   let wiki = new WikiService(currentWikiDir);
   await wiki.ensureInitialized(true);
+
+  // Received packs wait outside the wiki; ones nobody decided on within 7 days are removed
+  const inboxDir = options.inboxDir || INBOX_DIR;
+  try {
+    cleanupInbox(inboxDir);
+  } catch {
+    // a holding folder that cannot be cleaned must not stop the workbench
+  }
 
   const boundHost = options.host || '127.0.0.1';
   const loopbackOnly = isLoopbackHostname(hostnameOf(boundHost));
@@ -127,7 +160,10 @@ export async function createServer(options: ServerOptions) {
     next();
   });
 
-  app.use(express.json({ limit: '25mb' }));
+  // A received note pack may be larger than any other request: only its route gets a higher limit
+  const jsonBody = express.json({ limit: '25mb' });
+  const packBody = express.json({ limit: PACK_LIMITS.maxPackBytes, strict: true });
+  app.use((req, res, next) => (req.path === '/api/share/import' ? next() : jsonBody(req, res, next)));
 
   // Health & wiki metadata
   app.get('/api/meta', (_req, res) => {
@@ -538,6 +574,102 @@ export async function createServer(options: ServerOptions) {
     }
   });
 
+  // Note packs: what a share would hold, the file itself, and receiving one
+  app.post('/api/share/plan', (req, res) => {
+    const { path: notePath, with: withRefs } = (req.body || {}) as { path?: unknown; with?: unknown };
+    if (typeof notePath !== 'string' || !notePath) {
+      res.status(400).json({ error: 'Missing path' });
+      return;
+    }
+    try {
+      const { plan } = buildExport(
+        wiki,
+        { note: notePath, with: stringList(withRefs) },
+        loadConfig().shareSignature ?? '',
+      );
+      res.json(plan);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/share/export', (req, res) => {
+    const { path: notePath, with: withRefs, from } = (req.body || {}) as {
+      path?: unknown;
+      with?: unknown;
+      from?: unknown;
+    };
+    if (typeof notePath !== 'string' || !notePath) {
+      res.status(400).json({ error: 'Missing path' });
+      return;
+    }
+    try {
+      const { plan, text } = buildExport(
+        wiki,
+        { note: notePath, with: stringList(withRefs), from: typeof from === 'string' ? from : undefined },
+        loadConfig().shareSignature ?? '',
+      );
+      if (plan.problem) throw new WikiError(plan.problem, 413, 'pack_too_large');
+      if (typeof from === 'string') saveShareSignature(plan.signature);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Disposition', attachmentHeader(plan.fileName));
+      res.send(text);
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.post('/api/share/import', (req, res) => {
+    packBody(req, res, (parseErr?: unknown) => {
+      if (parseErr) {
+        const tooLarge = (parseErr as { type?: string }).type === 'entity.too.large';
+        res.status(tooLarge ? 413 : 400).json({
+          error: tooLarge ? '分享文件过大' : '不是有效的 MDTool 分享文件：不是 JSON',
+          code: tooLarge ? 'pack_too_large' : 'invalid_pack',
+        });
+        return;
+      }
+      try {
+        const pack = validatePack(req.body);
+        const id = stagePack(pack, inboxDir);
+        try {
+          res.json(summarizePack(wiki, pack, id));
+        } catch (err) {
+          discardStaged(id, inboxDir);
+          throw err;
+        }
+      } catch (err) {
+        sendError(res, err);
+      }
+    });
+  });
+
+  app.post('/api/share/inbox/:id/save', async (req, res) => {
+    const { keepBoth } = (req.body || {}) as { keepBoth?: unknown };
+    try {
+      const pack = loadStaged(req.params.id, inboxDir);
+      const result = await savePack(wiki, pack, { keepBoth: keepBoth === true });
+      discardStaged(req.params.id, inboxDir);
+      res.json({
+        ...result,
+        tree: wiki.getTree(),
+        stats: wiki.getStats(),
+        slugMap: wiki.getSlugMap(),
+      });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
+  app.delete('/api/share/inbox/:id', (req, res) => {
+    try {
+      discardStaged(req.params.id, inboxDir);
+      res.json({ ok: true });
+    } catch (err) {
+      sendError(res, err);
+    }
+  });
+
   // Git commit history
   app.get('/api/git/history', async (req, res) => {
     const filePath = req.query.path ? String(req.query.path) : undefined;
@@ -595,6 +727,22 @@ export async function createServer(options: ServerOptions) {
     express.static(currentWikiDir, { fallthrough: true })(req, res, next);
   });
 
+  // Assets of a received pack that has not been saved yet: same rules as /wiki-assets
+  app.use('/inbox-assets', (req, res) => {
+    const match = req.path.match(/^\/([a-f0-9]{24})(\/.+)$/);
+    if (!match) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', assetCsp(match[2]));
+    const query = req.url.indexOf('?');
+    req.url = match[2] + (query >= 0 ? req.url.slice(query) : '');
+    express.static(stagedFilesDir(match[1], inboxDir), { fallthrough: true })(req, res, () => {
+      res.status(404).end();
+    });
+  });
+
   // Serve built frontend when available (dist/web relative to dist/server or src/server)
   const webDistCandidates = [
     path.resolve(__dirname, '../web'),
@@ -613,7 +761,11 @@ export async function createServer(options: ServerOptions) {
       }),
     );
     app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api') || req.path.startsWith('/wiki-assets')) {
+      if (
+        req.path.startsWith('/api') ||
+        req.path.startsWith('/wiki-assets') ||
+        req.path.startsWith('/inbox-assets')
+      ) {
         next();
         return;
       }

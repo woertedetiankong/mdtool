@@ -50,7 +50,8 @@ function withoutCode(markdown: string): string {
 
 const WIKI_LINK = /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
 
-function wikiLinkRefs(markdown: string): Set<string> {
+/** Lower-cased targets of the [[links]] in a note, code excluded. */
+export function wikiLinkRefs(markdown: string): Set<string> {
   const refs = new Set<string>();
   for (const m of withoutCode(markdown).matchAll(WIKI_LINK)) refs.add(m[1].trim().toLowerCase());
   return refs;

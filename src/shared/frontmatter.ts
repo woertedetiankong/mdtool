@@ -8,6 +8,12 @@ export interface DocFrontmatter {
   tags?: string[];
   updated?: string;
   source?: string;
+  /** `shared` for a note received from someone else (written by the importer, never by the sender). */
+  origin?: string;
+  /** Signature the sender typed, or 未署名. */
+  shared_from?: string;
+  /** Day the note was saved into this wiki (YYYY-MM-DD). */
+  shared_received?: string;
 }
 
 function unquote(value: string): string {
@@ -21,9 +27,30 @@ function unquote(value: string): string {
   return val;
 }
 
+/** A double-quoted value written by the importer is JSON-escaped (\" and \\); read it back as such. */
+function unquoteJson(raw: string, fallback: string): string {
+  const val = raw.trim();
+  if (val.length >= 2 && val.startsWith('"') && val.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(val) as unknown;
+      if (typeof parsed === 'string') return parsed;
+    } catch {
+      // not JSON: keep the plain unquoted text
+    }
+  }
+  return fallback;
+}
+
 function cleanTag(raw: string): string {
   return raw.trim().replace(/^["'`]|["'`]$/g, '').trim();
 }
+
+/**
+ * The frontmatter block at the very start of a note: `---`, its lines (possibly none), `---`.
+ * An empty block (`---` directly followed by `---`) is a block too, so a later horizontal rule
+ * can never be mistaken for its end. Group 1 is the text between the two lines, if any.
+ */
+export const FRONTMATTER_RE = /^---[ \t]*\r?\n(?:---|([\s\S]*?)\r?\n---)[ \t]*(?:\r?\n|$)/;
 
 /**
  * Lightweight zero-dependency YAML frontmatter parser for wiki docs.
@@ -34,12 +61,12 @@ export function parseFrontmatter(content: string): {
   frontmatter: DocFrontmatter;
   body: string;
 } {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const match = content.match(FRONTMATTER_RE);
   if (!match) {
     return { frontmatter: {}, body: content };
   }
 
-  const lines = match[1].split(/\r?\n/);
+  const lines = (match[1] ?? '').split(/\r?\n/);
   const body = content.slice(match[0].length);
   const fm: DocFrontmatter = {};
 
@@ -81,12 +108,16 @@ export function parseFrontmatter(content: string): {
         .filter(Boolean)
         .join(joiner);
     }
-    const val = unquote(raw);
+    // A double-quoted value may carry JSON escapes (\" and \\), as the importer writes them
+    const val = unquoteJson(raw, unquote(raw));
 
     if (key === 'name') fm.name = val;
     else if (key === 'description') fm.description = val;
     else if (key === 'updated') fm.updated = val;
     else if (key === 'source') fm.source = val;
+    else if (key === 'origin') fm.origin = val;
+    else if (key === 'shared_from') fm.shared_from = val;
+    else if (key === 'shared_received') fm.shared_received = val;
   }
 
   return { frontmatter: fm, body };

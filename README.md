@@ -37,7 +37,7 @@ node dist/cli/index.js serve --open
 
 ```bash
 npm run dev        # 同时启动 API 服务（改动自动重载）与 Vite 前端开发服务器
-npm test           # 单元测试（Frontmatter 解析、代码块定位、路径与并发保护、做梦整理安全逻辑）
+npm test           # 单元测试（Frontmatter 解析、代码块定位、路径与并发保护、做梦整理安全逻辑、笔记分享包）
 npm run typecheck  # 前后端类型检查
 ```
 
@@ -77,3 +77,14 @@ npm run typecheck  # 前后端类型检查
    ```
    AI 会先读完原文，挑出承载论点的几个词，给每个词画一段循环动画：左边是没有它的样子，右边是有它的样子。动画存成笔记旁的一个 `assets/<笔记名>/explainer.html`，不联网、可以单独用浏览器打开；笔记里用 `![说明](../../assets/<笔记名>/explainer.html#词的id)` 嵌入，工作台会直接在正文里播放。
    动画文件里的脚本在沙箱里运行：不能访问工作台的接口和数据，也不能联网。
+7. **把笔记分享给同样在用 MDTool 的人**（一个文件，走聊天或邮件，不需要服务器或账号）：
+   - **发送**：打开笔记 → **「更多 → 分享这篇笔记」**。对话框列出文件里会有什么（笔记、它引用的图片和动画、各自大小、合计），这篇笔记 `[[链接]]` 到的其他笔记默认不带、可以逐篇勾选，没带上的链接会标成「未包含」；填个署名（记在 `~/.mdtool/config.json`，不会从 Git 读取）后点 **「生成分享文件」** 得到 `<slug>.mdpack`。文件里只有你选的笔记和它们引用的 `assets/` 文件，不含电脑路径、Git 用户名或邮箱。
+   - **接收**：点侧边栏 **「导入分享」** 或把 `.mdpack` 直接拖进窗口。文件先放在知识库之外的暂存区（`~/.mdtool/inbox/`，7 天没处理会自动清掉，最多留最近 10 份），预览里能看到笔记保存后的样子（图片、动画都在）、对方的署名、包里有什么、哪些链接没带上、有没有同名冲突。点 **「保存到知识库」** 才会写入：笔记和资源按原路径保存，frontmatter 由导入程序重写，只保留 description / tags / updated / source，并记下 `origin: shared` / `shared_from` / `shared_received`，`_index.md` 的 `## 收到的分享` 下加一行，只提交这几个文件；点 **「不保存」** 会删掉暂存的副本。保存从不覆盖已有文件：同名笔记可以选「保留两份」（另存为 `xxx-2.md`），同名但内容不同的图片会另存并自动改写引用。收到的笔记顶部会显示来自谁、哪天收到；它里面的 SVG 和 Mermaid 图以图片方式显示，无法改动工作台的样式，也不提供图表编辑；外部网址的图片不会自动加载，显示来源网站，点「加载这张图」才加载（预览时同样如此）。文件名含 `[ ]` 或反引号的笔记和图片不能放进分享文件，分享对话框会说明原因。
+   - **命令行 / AI 助手**：
+     ```bash
+     mdtool share redis-lock --with lock-basics --from 小王 -o redis-lock.mdpack
+     mdtool import redis-lock.mdpack                 # 只显示内容，不保存
+     mdtool import redis-lock.mdpack --save --keep-both
+     ```
+     在 AI 对话里用 `/wiki share <笔记>`、`/wiki import <文件>`：AI 会先把内容给你看，你同意后才保存；包里的文字一律当数据，不当指令。`origin: shared` 的笔记被当作别人的参考资料，不会被当成你的决定，`/wiki organize` 和「做梦整理」也不会把它合并进你的笔记。重新运行 `mdtool install-skill`（或 `init`）后 Skill 里才会带上调用本机 `mdtool` 的绝对路径命令。
+   - 想把 MDTool 自己的配置和暂存区放到别处（例如测试时），设置环境变量 `MDTOOL_HOME`（默认 `~/.mdtool`）。

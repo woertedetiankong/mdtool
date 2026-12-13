@@ -24,10 +24,17 @@ export interface MdtoolConfig {
   port: number;
   dreamApi?: DreamApiConfig;
   dreamState?: DreamMetaState;
+  /** Signature last used when sharing a note; typed by the user, never taken from git. */
+  shareSignature?: string;
 }
 
-export const CONFIG_DIR = path.join(os.homedir(), '.mdtool');
+/** MDTool's own folder: `MDTOOL_HOME` when set (tests, side-by-side installs), else ~/.mdtool. */
+export const CONFIG_DIR = process.env.MDTOOL_HOME
+  ? expandHome(process.env.MDTOOL_HOME)
+  : path.join(os.homedir(), '.mdtool');
 export const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
+/** Received note packs wait here, outside every wiki, until the receiver decides. */
+export const INBOX_DIR = path.join(CONFIG_DIR, 'inbox');
 export const DEFAULT_WIKI_DIR = path.join(os.homedir(), 'ai-wiki');
 export const DEFAULT_PORT = 3456;
 
@@ -67,7 +74,36 @@ export function loadConfig(): MdtoolConfig {
     port,
     dreamApi: fileConfig.dreamApi,
     dreamState: fileConfig.dreamState,
+    shareSignature: typeof fileConfig.shareSignature === 'string' ? fileConfig.shareSignature : undefined,
   };
+}
+
+/**
+ * Remember the share signature. Only that one key of the file changes: going through saveConfig
+ * would also write the wiki folder in force for this process (which MDTOOL_WIKI_DIR may override).
+ */
+export function saveShareSignature(signature: string): void {
+  let raw: Record<string, unknown> = {};
+  if (fs.existsSync(CONFIG_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8')) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        raw = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // An unreadable file is not overwritten for a signature
+      return;
+    }
+  }
+  if (raw.shareSignature === signature) return;
+  raw.shareSignature = signature;
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(raw, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
+  try {
+    fs.chmodSync(CONFIG_FILE, 0o600);
+  } catch {
+    // Best effort (no POSIX permissions on some filesystems)
+  }
 }
 
 export function saveConfig(patch: Partial<MdtoolConfig>): MdtoolConfig {

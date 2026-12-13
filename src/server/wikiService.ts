@@ -33,7 +33,8 @@ export function contentVersion(content: string): string {
   return crypto.createHash('sha1').update(content, 'utf8').digest('hex').slice(0, 16);
 }
 
-const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
+/** Image types the wiki stores under assets/ (the upload route and received note packs accept only these). */
+export const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
 
 /** Keep letters/digits of any script (so Chinese slugs survive) and collapse the rest to "-". */
 function toSafeSegment(input: string, fallback: string, maxLength = 48): string {
@@ -84,7 +85,7 @@ export interface WikiDocument {
   size: number;
 }
 
-interface DocMeta {
+export interface DocMeta {
   title: string;
   slug: string;
   frontmatter: DocFrontmatter;
@@ -403,7 +404,8 @@ mdtool serve --open
     return { created };
   }
 
-  private parseMeta(content: string, fallbackName: string): DocMeta {
+  /** Title, slug and frontmatter of a note's text (`fallbackName` is its file name). */
+  parseMeta(content: string, fallbackName: string): DocMeta {
     const stem = fallbackName.replace(/\.md$/i, '');
     const { frontmatter, body } = parseFrontmatter(content);
     const slug = frontmatter.name?.trim() || stem;

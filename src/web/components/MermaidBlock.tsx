@@ -12,6 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { svgImageSrc } from './SvgBlock';
 
 interface MermaidBlockProps {
   code: string;
@@ -19,6 +20,8 @@ interface MermaidBlockProps {
   onEdit?: () => void;
   onOpenWhiteboard?: () => void;
   compact?: boolean;
+  /** Show the rendered diagram as an image: used for notes written by someone else. */
+  isolated?: boolean;
 }
 
 type MermaidApi = (typeof import('mermaid'))['default'];
@@ -148,6 +151,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
   onEdit,
   onOpenWhiteboard,
   compact = false,
+  isolated = false,
 }) => {
   const reactId = useId().replace(/[:]/g, '');
   const [svg, setSvg] = useState<string>('');
@@ -198,6 +202,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
 
   const naturalWidth = useMemo(() => parseSvgViewBoxWidth(svg), [svg]);
   const isWideDiagram = naturalWidth > 960;
+  const imageSrc = useMemo(() => (isolated && svg ? svgImageSrc(svg) : ''), [isolated, svg]);
 
   const handleCopy = async () => {
     try {
@@ -300,8 +305,21 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
                   ? { width: `${Math.min(Math.round(naturalWidth * 0.72), 1480)}px` }
                   : undefined
               }
-              dangerouslySetInnerHTML={{ __html: svg }}
-            />
+              {...(isolated ? {} : { dangerouslySetInnerHTML: { __html: svg } })}
+            >
+              {isolated && imageSrc ? (
+                <img
+                  src={imageSrc}
+                  alt="Mermaid 图"
+                  style={{
+                    width: naturalWidth > 0 ? `${naturalWidth}px` : '100%',
+                    maxWidth: '100%',
+                    height: 'auto',
+                    display: 'block',
+                  }}
+                />
+              ) : null}
+            </div>
           </div>
         )}
       </div>
@@ -369,8 +387,12 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
                       : `${Math.round(zoomScale * 100)}%`,
                   margin: '0 auto',
                 }}
-                dangerouslySetInnerHTML={{ __html: svg }}
-              />
+                {...(isolated ? {} : { dangerouslySetInnerHTML: { __html: svg } })}
+              >
+                {isolated && imageSrc ? (
+                  <img src={imageSrc} alt="Mermaid 图" style={{ width: '100%', height: 'auto', display: 'block' }} />
+                ) : null}
+              </div>
             </div>
           </div>
         </div>

@@ -7,6 +7,7 @@ import {
   MoreHorizontal,
   PenTool,
   Pencil,
+  Share2,
   Sun,
   Trash2,
   X,
@@ -16,14 +17,17 @@ import { api, isApiError, relativePathToAsset } from './api';
 import { Atlas, PHENOMENA_DIR, collectPhenomena } from './components/Atlas';
 import { DreamModal } from './components/DreamModal';
 import { GitHistoryDrawer } from './components/GitHistoryDrawer';
+import { ImportPackDialog } from './components/ImportPackDialog';
 import { MarkdownEditor } from './components/MarkdownEditor';
 import { MarkdownRenderer } from './components/MarkdownRenderer';
 import { MermaidEditorModal } from './components/MermaidEditorModal';
 import { SearchModal } from './components/SearchModal';
+import { ShareDialog } from './components/ShareDialog';
 import { Sidebar } from './components/Sidebar';
 import { SvgEditorModal } from './components/SvgEditorModal';
 import { WikiDirModal } from './components/WikiDirModal';
 import type { DreamStatus, TreeNode, WikiDocument, WikiStats } from './types';
+import { PACK_EXTENSION, type PackSummary } from '../shared/notePack';
 import { confirmDiscard } from './utils/confirm';
 import {
   replaceMermaidBlock,
@@ -98,6 +102,10 @@ export const App: React.FC = () => {
   const [whiteboard, setWhiteboard] = useState<WhiteboardSession | null>(null);
   const [assetVersion, setAssetVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  // A received note pack being previewed (held outside the wiki until the user decides)
+  const [incomingPack, setIncomingPack] = useState<PackSummary | null>(null);
+  const [packDragOver, setPackDragOver] = useState(false);
 
   // True while the editor holds changes that have not been saved
   const [editorDirty, setEditorDirty] = useState(false);
@@ -583,6 +591,60 @@ source: 手动创建
     }
   };
 
+  const handleImportPack = useCallback(
+    async (file: File) => {
+      if (!file.name.toLowerCase().endsWith(PACK_EXTENSION)) {
+        notify(`只能导入 ${PACK_EXTENSION} 分享文件`);
+        return;
+      }
+      try {
+        setIncomingPack(await api.importPack(file));
+      } catch (err) {
+        notify(`无法打开这个分享文件：${(err as Error).message}`);
+      }
+    },
+    [notify],
+  );
+
+  // Dropping a .mdpack anywhere outside the editor opens its preview. Image drops, and anything
+  // dropped on the editor, are left to the browser exactly as before.
+  useEffect(() => {
+    const inEditor = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('.editor-layout') !== null;
+    const carriesNonImageFile = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.items ?? []).some((it) => it.kind === 'file' && !it.type.startsWith('image/'));
+    const onDragOver = (e: DragEvent) => {
+      if (inEditor(e.target) || !carriesNonImageFile(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      setPackDragOver(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) setPackDragOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      setPackDragOver(false);
+      if (inEditor(e.target)) return;
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const pack = files.find((f) => f.name.toLowerCase().endsWith(PACK_EXTENSION));
+      if (pack) {
+        e.preventDefault();
+        void handleImportPack(pack);
+      } else if (files.some((f) => !f.type.startsWith('image/'))) {
+        e.preventDefault();
+        notify(`只能导入 ${PACK_EXTENSION} 分享文件`);
+      }
+    };
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [handleImportPack, notify]);
+
   const handleDeleteDoc = async () => {
     if (!doc || doc.path === '_index.md') return;
     if (!window.confirm(`确定删除 ${doc.path} 吗？（Git 历史中仍保留记录）`)) return;
@@ -612,6 +674,7 @@ source: 手动创建
           setSearchOpen(true);
         }}
         onNewDoc={() => openNewDoc('topics/')}
+        onImportPack={(file) => void handleImportPack(file)}
         onRefresh={() => {
           void loadTree(activePath);
           // While editing, keep the editor's base version: saving will detect outside changes
@@ -679,6 +742,20 @@ source: 手动创建
                         <Copy size={14} />
                         <span>复制 Markdown 正文</span>
                       </button>
+                      {doc.path.startsWith('topics/') && (
+                        <button
+                          role="menuitem"
+                          className="menu-item"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setShareOpen(true);
+                          }}
+                          title="把这篇笔记连同它的图片和动画做成一个 .mdpack 文件，发给同样在用 MDTool 的人"
+                        >
+                          <Share2 size={14} />
+                          <span>分享这篇笔记</span>
+                        </button>
+                      )}
                       <button
                         role="menuitem"
                         className="menu-item"
@@ -728,7 +805,13 @@ source: 手动创建
           </div>
         </header>
 
-        {view === 'atlas' ? (
+        {incomingPack && !isEditing ? (
+          // Nothing renders behind the preview of a received pack: a note's inline SVG may carry
+          // <style> or fixed positioning that would otherwise restyle the save / don't-save buttons.
+          <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
+            正在预览收到的分享…
+          </div>
+        ) : view === 'atlas' ? (
           <Atlas
             tree={tree}
             theme={theme}
@@ -1034,6 +1117,43 @@ source: 手动创建
           onNotify={notify}
           onClose={() => setDreamOpen(false)}
         />
+      )}
+
+      {shareOpen && doc && (
+        <ShareDialog docPath={doc.path} onClose={() => setShareOpen(false)} onNotify={notify} />
+      )}
+
+      {incomingPack && (
+        <ImportPackDialog
+          summary={incomingPack}
+          theme={theme}
+          slugMap={slugMap}
+          onNotify={notify}
+          onDiscarded={() => {
+            setIncomingPack(null);
+            notify('没有保存，暂存的分享副本已删除');
+          }}
+          onSaved={(res) => {
+            lastSelfWriteRef.current = Date.now();
+            setIncomingPack(null);
+            setTree(res.tree);
+            setStats(res.stats);
+            setSlugMap(res.slugMap || {});
+            const first = res.notes[0]?.savePath;
+            if (first) openDoc(first);
+            notify(
+              res.hash
+                ? `已保存 ${res.notes.length} 篇收到的笔记并提交 Git (${res.hash})`
+                : `已保存 ${res.notes.length} 篇收到的笔记`,
+            );
+          }}
+        />
+      )}
+
+      {packDragOver && (
+        <div className="pack-drop-overlay" aria-hidden="true">
+          <span>松开即可预览这个分享文件（{PACK_EXTENSION}），确认前不会写入知识库</span>
+        </div>
       )}
 
       {toast && <div className="toast">{toast}</div>}

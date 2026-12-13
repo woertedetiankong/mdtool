@@ -6,6 +6,8 @@ interface SvgBlockProps {
   code: string;
   onEdit?: () => void;
   compact?: boolean;
+  /** Show the drawing as an image (see svgImageSrc): used for notes written by someone else. */
+  isolated?: boolean;
 }
 
 /**
@@ -22,6 +24,19 @@ export function sanitizeSvgCode(raw: string): string {
   }).trim();
 }
 
+/**
+ * Turn (already sanitized) SVG markup into an image URL. Drawn as an <img>, a picture cannot
+ * restyle or cover the rest of the page (its <style> and position rules stay inside it), has no
+ * clickable links and loads nothing from the network. Empty when there is no <svg> element.
+ */
+export function svgImageSrc(markup: string): string {
+  const doc = new DOMParser().parseFromString(markup, 'text/html');
+  const svg = doc.body.querySelector('svg');
+  if (!svg) return '';
+  // XMLSerializer writes well-formed XML and the SVG namespace an <img> needs
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+}
+
 function parseSvgWidth(svgStr: string): number {
   const vb = svgStr.match(/viewBox=["']\s*[\d.-]+\s+[\d.-]+\s+([\d.]+)\s+[\d.]+\s*["']/i);
   if (vb) {
@@ -36,7 +51,7 @@ function parseSvgWidth(svgStr: string): number {
   return 820;
 }
 
-export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = false }) => {
+export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = false, isolated = false }) => {
   const [copied, setCopied] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [zoomScale, setZoomScale] = useState(1);
@@ -45,6 +60,7 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
   const safeSvg = useMemo(() => sanitizeSvgCode(code), [code]);
   const isValidSvg = useMemo(() => /<svg[\s>]/i.test(safeSvg) && /<\/svg>/i.test(safeSvg), [safeSvg]);
   const naturalWidth = useMemo(() => parseSvgWidth(safeSvg), [safeSvg]);
+  const imageSrc = useMemo(() => (isolated ? svgImageSrc(safeSvg) : ''), [isolated, safeSvg]);
 
   useEffect(() => {
     if (!zoomOpen) return;
@@ -136,10 +152,16 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
             }}
             title={!compact ? '点击放大查看' : undefined}
           >
-            <div
-              className="svg-native-inner"
-              dangerouslySetInnerHTML={{ __html: safeSvg }}
-            />
+            {isolated ? (
+              <div className="svg-native-inner">
+                <img src={imageSrc} alt="SVG 图" style={{ width: '100%', height: 'auto', display: 'block' }} />
+              </div>
+            ) : (
+              <div
+                className="svg-native-inner"
+                dangerouslySetInnerHTML={{ __html: safeSvg }}
+              />
+            )}
           </div>
         )}
       </div>
@@ -193,13 +215,21 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
                 }
               }}
             >
-              <div
-                style={{
-                  width: `${Math.round(naturalWidth * zoomScale)}px`,
-                  margin: '0 auto',
-                }}
-                dangerouslySetInnerHTML={{ __html: safeSvg }}
-              />
+              {isolated ? (
+                <img
+                  src={imageSrc}
+                  alt="SVG 图"
+                  style={{ width: `${Math.round(naturalWidth * zoomScale)}px`, margin: '0 auto', display: 'block' }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: `${Math.round(naturalWidth * zoomScale)}px`,
+                    margin: '0 auto',
+                  }}
+                  dangerouslySetInnerHTML={{ __html: safeSvg }}
+                />
+              )}
             </div>
           </div>
         </div>

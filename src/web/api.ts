@@ -9,6 +9,13 @@ import type {
   WikiDocument,
   WikiStats,
 } from './types';
+import {
+  PACK_LIMITS,
+  formatBytes,
+  type ExportPlan,
+  type PackSaveResult,
+  type PackSummary,
+} from '../shared/notePack';
 
 /** API failure carrying the HTTP status and the server's machine-readable `code`. */
 export class ApiError extends Error {
@@ -27,23 +34,38 @@ export function isApiError(err: unknown, code?: string): err is ApiError {
   return err instanceof ApiError && (code === undefined || err.code === code);
 }
 
+async function toApiError(res: Response): Promise<ApiError> {
+  let msg = `HTTP ${res.status}`;
+  let code: string | undefined;
+  let details: Record<string, unknown> = {};
+  try {
+    const data = (await res.json()) as { error?: string; code?: string };
+    if (data.error) msg = data.error;
+    code = data.code;
+    details = data as Record<string, unknown>;
+  } catch {
+    // ignore json parse failure
+  }
+  return new ApiError(msg, res.status, code, details);
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    let code: string | undefined;
-    let details: Record<string, unknown> = {};
-    try {
-      const data = (await res.json()) as { error?: string; code?: string };
-      if (data.error) msg = data.error;
-      code = data.code;
-      details = data as Record<string, unknown>;
-    } catch {
-      // ignore json parse failure
-    }
-    throw new ApiError(msg, res.status, code, details);
-  }
+  if (!res.ok) throw await toApiError(res);
   return (await res.json()) as T;
+}
+
+/** File name from a Content-Disposition header (`filename*=UTF-8''…` preferred). */
+function dispositionFileName(header: string | null, fallback: string): string {
+  const star = header?.match(/filename\*=UTF-8''([^;]+)/i);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      // fall through
+    }
+  }
+  return header?.match(/filename="([^"]+)"/i)?.[1] || fallback;
 }
 
 export const api = {
@@ -178,6 +200,54 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
+  },
+
+  /** What sharing `path` (plus the linked notes in `withRefs`) would put into the file. */
+  sharePlan(path: string, withRefs: string[]): Promise<ExportPlan> {
+    return request('/api/share/plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, with: withRefs }),
+    });
+  },
+
+  /** Build the .mdpack file; the server remembers `from` as the signature for next time. */
+  async shareExport(path: string, withRefs: string[], from: string): Promise<{ blob: Blob; fileName: string }> {
+    const res = await fetch('/api/share/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, with: withRefs, from }),
+    });
+    if (!res.ok) throw await toApiError(res);
+    const fileName = dispositionFileName(res.headers.get('Content-Disposition'), 'note.mdpack');
+    return { blob: await res.blob(), fileName };
+  },
+
+  /** Send a received .mdpack to the server, which checks it and holds it outside the wiki. */
+  async importPack(file: File): Promise<PackSummary> {
+    if (file.size > PACK_LIMITS.maxPackBytes) {
+      throw new ApiError(`分享文件过大（上限 ${formatBytes(PACK_LIMITS.maxPackBytes)}）`, 413, 'pack_too_large');
+    }
+    return request('/api/share/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: await file.text(),
+    });
+  },
+
+  savePack(
+    id: string,
+    keepBoth: boolean,
+  ): Promise<PackSaveResult & { tree: TreeNode[]; stats: WikiStats; slugMap: Record<string, string> }> {
+    return request(`/api/share/inbox/${encodeURIComponent(id)}/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keepBoth }),
+    });
+  },
+
+  discardPack(id: string): Promise<{ ok: boolean }> {
+    return request(`/api/share/inbox/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 
   getDreamStatus(): Promise<DreamStatus> {
