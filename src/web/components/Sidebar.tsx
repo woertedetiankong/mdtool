@@ -11,11 +11,15 @@ import {
   Inbox,
   LayoutGrid,
   MoonStar,
+  PanelLeftClose,
   Plus,
   RefreshCw,
   Search,
 } from 'lucide-react';
 import type { DreamStatus, TreeNode, WikiStats } from '../types';
+
+/** Shown in the tooltips of the buttons that hide and show the sidebar. */
+export const SIDEBAR_SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘\\' : 'Ctrl+\\';
 
 interface SidebarProps {
   tree: TreeNode[];
@@ -35,6 +39,9 @@ interface SidebarProps {
   onRefresh: () => void;
   onOpenDirSettings: () => void;
   onOpenDream: () => void;
+  /** The sidebar is hidden (the top bar shows a button that brings it back). */
+  collapsed: boolean;
+  onToggleCollapse: () => void;
 }
 
 function collectConflictNodes(nodes: TreeNode[]): TreeNode[] {
@@ -61,6 +68,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRefresh,
   onOpenDirSettings,
   onOpenDream,
+  collapsed: hidden,
+  onToggleCollapse,
 }) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const packInputRef = useRef<HTMLInputElement>(null);
@@ -115,7 +124,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${hidden ? 'is-collapsed' : ''}`} aria-hidden={hidden}>
       <div className="sidebar-header">
         <div className="brand">
           <span className="brand-badge">
@@ -123,13 +132,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
           <span>MDTool Wiki</span>
         </div>
-        <button
-          className="btn btn-ghost btn-sm"
-          onClick={onRefresh}
-          title="刷新本地文件列表"
-        >
-          <RefreshCw size={14} />
-        </button>
+        <div className="sidebar-header-actions">
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={onRefresh}
+            title="刷新本地文件列表"
+            aria-label="刷新本地文件列表"
+          >
+            <RefreshCw size={14} />
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={onToggleCollapse}
+            title={`收起侧栏（${SIDEBAR_SHORTCUT}）`}
+            aria-label="收起侧栏"
+          >
+            <PanelLeftClose size={15} />
+          </button>
+        </div>
       </div>
 
       <button className="sidebar-search-btn" onClick={onOpenSearch}>

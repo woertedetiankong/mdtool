@@ -5,6 +5,7 @@ import {
   History,
   Moon,
   MoreHorizontal,
+  PanelLeftOpen,
   PenTool,
   Pencil,
   Share2,
@@ -23,7 +24,7 @@ import { MarkdownRenderer } from './components/MarkdownRenderer';
 import { MermaidEditorModal } from './components/MermaidEditorModal';
 import { SearchModal } from './components/SearchModal';
 import { ShareDialog } from './components/ShareDialog';
-import { Sidebar } from './components/Sidebar';
+import { SIDEBAR_SHORTCUT, Sidebar } from './components/Sidebar';
 import { SvgEditorModal } from './components/SvgEditorModal';
 import { WikiDirModal } from './components/WikiDirModal';
 import type { DreamStatus, TreeNode, WikiDocument, WikiStats } from './types';
@@ -103,6 +104,14 @@ export const App: React.FC = () => {
   const [assetVersion, setAssetVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  // Hiding the sidebar leaves the whole window to the note; the choice is remembered
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => localStorage.getItem('mdtool-sidebar') === 'collapsed',
+  );
+  const toggleSidebar = useCallback(() => setSidebarCollapsed((was) => !was), []);
+  useEffect(() => {
+    localStorage.setItem('mdtool-sidebar', sidebarCollapsed ? 'collapsed' : 'open');
+  }, [sidebarCollapsed]);
   // A received note pack being previewed (held outside the wiki until the user decides)
   const [incomingPack, setIncomingPack] = useState<PackSummary | null>(null);
   const [packDragOver, setPackDragOver] = useState(false);
@@ -290,10 +299,14 @@ export const App: React.FC = () => {
         setSearchInitialTag(undefined);
         setSearchOpen(true);
       }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === '\\') {
+        e.preventDefault();
+        toggleSidebar();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [toggleSidebar]);
 
   // Real-time SSE auto-refresh when /wiki writes or updates files on disk
   useEffect(() => {
@@ -675,6 +688,8 @@ source: 手动创建
         }}
         onNewDoc={() => openNewDoc('topics/')}
         onImportPack={(file) => void handleImportPack(file)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebar}
         onRefresh={() => {
           void loadTree(activePath);
           // While editing, keep the editor's base version: saving will detect outside changes
@@ -693,6 +708,16 @@ source: 手动创建
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-left">
+            {sidebarCollapsed && (
+              <button
+                className="btn btn-ghost btn-sm sidebar-reopen"
+                onClick={toggleSidebar}
+                title={`展开侧栏（${SIDEBAR_SHORTCUT}）`}
+                aria-label="展开侧栏"
+              >
+                <PanelLeftOpen size={15} />
+              </button>
+            )}
             <span className="breadcrumb">
               {view === 'atlas' ? '训练现象' : doc?.path || activePath || '未选择文档'}
             </span>
