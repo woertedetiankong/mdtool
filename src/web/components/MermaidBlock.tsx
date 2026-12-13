@@ -43,84 +43,187 @@ export function resetMermaidInit(): void {
   lastInitTheme = null;
 }
 
+/** The interface's own sans stack: Latin from the system UI face, Chinese from PingFang / YaHei. */
+const DIAGRAM_FONT =
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+
+/**
+ * The colours of a diagram, taken from the paper theme: ink lines on paper, one green accent,
+ * amber for notes. No blue, no shadows — a figure in a printed book, not a dashboard widget.
+ */
+function diagramPalette(theme: 'light' | 'dark') {
+  return theme === 'dark'
+    ? {
+        paper: '#19211d',
+        ink: '#e4ebe6',
+        inkSoft: '#b4c2ba',
+        muted: '#8c9c93',
+        line: '#7f9087',
+        nodeFill: '#1f2924',
+        nodeBorder: '#93a39a',
+        groupFill: '#151c18',
+        groupBorder: '#3d4c44',
+        accent: '#6fcda8',
+        accentFill: '#1d3229',
+        noteFill: '#33291b',
+        noteBorder: '#7a6340',
+        noteText: '#e8c998',
+      }
+    : {
+        paper: '#ffffff',
+        ink: '#17211c',
+        inkSoft: '#3c4842',
+        muted: '#56625b',
+        line: '#5f6d65',
+        nodeFill: '#ffffff',
+        nodeBorder: '#2f3b35',
+        groupFill: '#f3f6f4',
+        groupBorder: '#c9d3cd',
+        accent: '#1d6b52',
+        accentFill: '#e7f1ec',
+        noteFill: '#fbf1e4',
+        noteBorder: '#dcc19a',
+        noteText: '#5c3a12',
+      };
+}
+
 /**
  * Shared mermaid settings. `securityLevel: 'strict'` keeps diagram source (which may come from
  * notes distilled out of web pages) from attaching click handlers or raw HTML.
  */
-export function buildMermaidConfig(theme: 'light' | 'dark', fontFamily: string) {
+export function buildMermaidConfig(theme: 'light' | 'dark', fontFamily: string = DIAGRAM_FONT) {
   return {
     startOnLoad: false,
     securityLevel: 'strict' as const,
     theme: 'base' as const,
     look: 'classic' as const,
     htmlLabels: false,
-    themeVariables: getModernMermaidThemeVars(theme),
+    themeVariables: { ...getModernMermaidThemeVars(theme), fontFamily },
+    themeCSS: diagramCss(theme),
     flowchart: {
       htmlLabels: false,
-      curve: 'basis' as const,
-      nodeSpacing: 46,
-      rankSpacing: 52,
-      padding: 16,
+      // Right-angled connectors with eased corners read as drawn, where splines read as tangled
+      curve: 'rounded' as const,
+      nodeSpacing: 40,
+      rankSpacing: 44,
+      padding: 14,
+      diagramPadding: 12,
+    },
+    sequence: {
+      mirrorActors: false,
+      width: 132,
+      height: 44,
+      actorMargin: 48,
+      messageMargin: 32,
+      boxMargin: 8,
+      noteMargin: 10,
+      actorFontWeight: 500,
+      useMaxWidth: true,
     },
     fontFamily,
+    // Sequence diagrams take their actor, message and note sizes from here
+    fontSize: 13,
   };
 }
 
 export function getModernMermaidThemeVars(theme: 'light' | 'dark') {
-  if (theme === 'dark') {
-    return {
-      darkMode: true,
-      background: '#161b22',
-      primaryColor: '#1e293b',
-      primaryTextColor: '#f1f5f9',
-      primaryBorderColor: '#3b82f6',
-      secondaryColor: '#172554',
-      secondaryTextColor: '#e2e8f0',
-      secondaryBorderColor: '#60a5fa',
-      tertiaryColor: '#1e2430',
-      tertiaryTextColor: '#cbd5e1',
-      tertiaryBorderColor: '#475569',
-      lineColor: '#64748b',
-      textColor: '#e2e8f0',
-      mainBkg: '#1e293b',
-      nodeBorder: '#3b82f6',
-      clusterBkg: '#11161f',
-      clusterBorder: '#334155',
-      edgeLabelBackground: '#161b22',
-      fontSize: '14px',
-      fontFamily: 'PingFang SC, Microsoft YaHei, Segoe UI, sans-serif',
-    };
-  }
-
+  const c = diagramPalette(theme);
   return {
-    darkMode: false,
-    background: '#ffffff',
-    primaryColor: '#f0f7ff',
-    primaryTextColor: '#0f172a',
-    primaryBorderColor: '#3b82f6',
-    secondaryColor: '#f8fafc',
-    secondaryTextColor: '#1e293b',
-    secondaryBorderColor: '#94a3b8',
-    tertiaryColor: '#ecfdf5',
-    tertiaryTextColor: '#065f46',
-    tertiaryBorderColor: '#10b981',
-    lineColor: '#64748b',
-    textColor: '#1e293b',
-    mainBkg: '#f8fafc',
-    nodeBorder: '#3b82f6',
-    clusterBkg: '#f8fafc',
-    clusterBorder: '#cbd5e1',
-    edgeLabelBackground: '#ffffff',
+    darkMode: theme === 'dark',
+    background: c.paper,
     fontSize: '14px',
-    fontFamily: 'PingFang SC, Microsoft YaHei, Segoe UI, sans-serif',
+    fontFamily: DIAGRAM_FONT,
+    textColor: c.ink,
+    lineColor: c.line,
+
+    primaryColor: c.nodeFill,
+    primaryTextColor: c.ink,
+    primaryBorderColor: c.nodeBorder,
+    secondaryColor: c.accentFill,
+    secondaryTextColor: c.ink,
+    secondaryBorderColor: c.accent,
+    tertiaryColor: c.groupFill,
+    tertiaryTextColor: c.inkSoft,
+    tertiaryBorderColor: c.groupBorder,
+
+    mainBkg: c.nodeFill,
+    nodeBorder: c.nodeBorder,
+    nodeTextColor: c.ink,
+    clusterBkg: c.groupFill,
+    clusterBorder: c.groupBorder,
+    titleColor: c.muted,
+    edgeLabelBackground: c.paper,
+
+    // Sequence diagrams
+    actorBkg: c.nodeFill,
+    actorBorder: c.nodeBorder,
+    actorTextColor: c.ink,
+    actorLineColor: c.groupBorder,
+    signalColor: c.line,
+    signalTextColor: c.ink,
+    labelBoxBkgColor: c.accentFill,
+    labelBoxBorderColor: c.accent,
+    labelTextColor: c.accent,
+    loopTextColor: c.inkSoft,
+    activationBkgColor: c.accentFill,
+    activationBorderColor: c.accent,
+    sequenceNumberColor: c.paper,
+
+    // Notes (sequence, state, class): the one warm tone
+    noteBkgColor: c.noteFill,
+    noteBorderColor: c.noteBorder,
+    noteTextColor: c.noteText,
+
+    // State and class diagrams
+    labelColor: c.ink,
+    altBackground: c.groupFill,
+    classText: c.ink,
+
+    // Pie slices: the accent, then quieter tones of the same family
+    pie1: c.accent,
+    pie2: theme === 'dark' ? '#4a8f76' : '#5f9c86',
+    pie3: theme === 'dark' ? '#2f5d4d' : '#a7c9bb',
+    pie4: theme === 'dark' ? '#b98f55' : '#cfa56a',
+    pie5: theme === 'dark' ? '#5c7f9c' : '#7fa3c0',
+    pie6: c.muted,
+    pie7: c.groupBorder,
+    pieStrokeColor: c.paper,
+    pieOuterStrokeColor: c.groupBorder,
+    pieTitleTextColor: c.ink,
+    pieSectionTextColor: theme === 'dark' ? '#0f1a15' : '#ffffff',
+    pieLegendTextColor: c.inkSoft,
   };
+}
+
+/** Fine control that theme variables do not reach. Mermaid scopes this to the diagram's own id. */
+function diagramCss(theme: 'light' | 'dark'): string {
+  const c = diagramPalette(theme);
+  return `
+    .node rect, .node polygon, .node path, .node circle, .node ellipse { stroke-width: 1.1px; }
+    .node .label, .node text, .nodeLabel { font-weight: 500; }
+    /* A decision is the one place a flowchart asks something: it carries the accent */
+    .node polygon.label-container { fill: ${c.accentFill}; stroke: ${c.accent}; }
+    .flowchart-link, .edgePath .path, .transition, .relation { stroke-width: 1.1px; }
+    .edgeLabel, .edgeLabel text, .edgeLabel .label, .edgeLabel .label text { fill: ${c.muted}; color: ${c.muted}; font-size: 12px; }
+    /* A label sits on a patch of paper so the line never runs through its text */
+    .edgeLabel rect, .edgeLabel .label rect, .labelBkg { fill: ${c.paper}; opacity: 1; }
+    .cluster rect { stroke-width: 1px; stroke-dasharray: 3 3; rx: 8px; ry: 8px; }
+    .cluster-label text, .cluster text, .cluster-label .nodeLabel { fill: ${c.muted}; font-size: 12px; font-weight: 600; }
+    .actor { stroke-width: 1.1px; }
+    text.actor > tspan { font-weight: 500; }
+    .actor-line { stroke-width: 1px; stroke-dasharray: 2 4; }
+    .messageLine0, .messageLine1 { stroke-width: 1.1px; }
+    .note { stroke-width: 1px; }
+    .labelBox { stroke-width: 1px; }
+    .loopLine { stroke: ${c.groupBorder}; stroke-width: 1px; }
+    .stateGroup rect, .statediagram-state rect.basic { stroke-width: 1.1px; }
+    g.classGroup rect, .classGroup line, .divider { stroke-width: 1.1px; }
+  `;
 }
 
 export function ensureMermaidInit(mermaid: MermaidApi, theme: 'light' | 'dark'): void {
   if (lastInitTheme === theme) return;
-  mermaid.initialize(
-    buildMermaidConfig(theme, 'PingFang SC, Microsoft YaHei, Segoe UI, sans-serif'),
-  );
+  mermaid.initialize(buildMermaidConfig(theme));
   lastInitTheme = theme;
 }
 
@@ -138,10 +241,29 @@ function parseSvgViewBoxWidth(svgStr: string): number {
   return 0;
 }
 
+/** What the frame calls the diagram, from the first word of its source. */
+function diagramKind(code: string): string {
+  const head = code.replace(/^\s*(%%\{[\s\S]*?\}%%\s*|%%[^\n]*\n\s*|---[\s\S]*?---\s*)*/, '').match(/^[A-Za-z-]+/)?.[0] ?? '';
+  const kinds: Array<[RegExp, string]> = [
+    [/^(flowchart|graph)/i, '流程图'],
+    [/^sequenceDiagram/i, '时序图'],
+    [/^stateDiagram/i, '状态图'],
+    [/^classDiagram/i, '类图'],
+    [/^erDiagram/i, '实体关系图'],
+    [/^gantt/i, '甘特图'],
+    [/^pie/i, '饼图'],
+    [/^mindmap/i, '思维导图'],
+    [/^timeline/i, '时间线'],
+    [/^gitGraph/i, 'Git 分支图'],
+    [/^journey/i, '旅程图'],
+  ];
+  return kinds.find(([re]) => re.test(head))?.[1] ?? '图表';
+}
+
 function polishMermaidSvg(svgStr: string): string {
   return svgStr.replace(/<rect([^>]*class="basic label-container"[^>]*)>/gi, (m, attrs: string) => {
     if (/\brx=/.test(attrs)) return m;
-    return `<rect${attrs} rx="8" ry="8">`;
+    return `<rect${attrs} rx="6" ry="6">`;
   });
 }
 
@@ -232,11 +354,11 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
       <div className="mermaid-card">
         {!compact && (
           <div className="mermaid-toolbar">
-            <span className="mermaid-toolbar-title">Mermaid 流程图</span>
+            <span className="mermaid-toolbar-title">{diagramKind(code)}</span>
             <div className="mermaid-toolbar-actions">
               {onOpenWhiteboard && (
                 <button
-                  className="btn btn-sm btn-primary"
+                  className="btn btn-sm"
                   onClick={onOpenWhiteboard}
                   title="一键转为 Excalidraw 手绘白板，自由拖拽布局与加批注"
                 >
@@ -300,10 +422,14 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
           >
             <div
               className="mermaid-svg-inner"
+              // Drawn at its natural size (so labels keep their real type size), shrunk only when
+              // the column is narrower. Without a width the browser falls back to 300px for an SVG.
               style={
                 isWideDiagram
                   ? { width: `${Math.min(Math.round(naturalWidth * 0.72), 1480)}px` }
-                  : undefined
+                  : naturalWidth > 0
+                    ? { width: `${Math.round(naturalWidth)}px` }
+                    : undefined
               }
               {...(isolated ? {} : { dangerouslySetInnerHTML: { __html: svg } })}
             >

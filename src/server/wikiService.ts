@@ -284,63 +284,67 @@ source: MDTool 示例
 相比默认流程图，原生 \`svg\` 代码块视觉质感更接近专业技术白皮书，且导出 Word 后右键 **「转换为形状」** 可直接拆散编辑：
 
 \`\`\`svg
-<svg viewBox="0 0 820 340" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, Segoe UI, sans-serif">
+<svg viewBox="0 0 720 318" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
   <defs>
-    <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="120%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06" />
-    </filter>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+    <marker id="headInk" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#17211c" />
     </marker>
-    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+    <marker id="headMuted" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#56625b" />
     </marker>
   </defs>
-  <rect x="0" y="0" width="820" height="340" rx="14" fill="#ffffff" />
-  <rect x="20" y="20" width="198" height="278" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5" />
-  <text x="119" y="48" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1d4ed8">AI 编程对话入口</text>
-  <rect x="36" y="66" width="166" height="42" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2" filter="url(#cardShadow)" />
-  <text x="119" y="92" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Antigravity</text>
-  <rect x="36" y="120" width="166" height="42" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2" filter="url(#cardShadow)" />
-  <text x="119" y="146" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Claude Code</text>
-  <rect x="36" y="174" width="166" height="42" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2" filter="url(#cardShadow)" />
-  <text x="119" y="200" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">Codex CLI</text>
-  <rect x="36" y="236" width="166" height="40" rx="20" fill="#2563eb" filter="url(#cardShadow)" />
-  <text x="119" y="261" text-anchor="middle" font-size="12.5" font-weight="600" fill="#ffffff">输入 /wiki 即时沉淀</text>
-  <line x1="218" y1="158" x2="268" y2="158" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlue)" />
-  <text x="243" y="148" text-anchor="middle" font-size="11" font-weight="600" fill="#2563eb">热上下文</text>
-  <rect x="276" y="20" width="268" height="278" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
-  <text x="410" y="48" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0f172a">本地活体 Wiki (~/ai-wiki)</text>
-  <rect x="292" y="66" width="236" height="50" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.4" filter="url(#cardShadow)" />
-  <text x="410" y="88" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">_index.md 导航地图</text>
-  <text x="410" y="106" text-anchor="middle" font-size="11" fill="#64748b">先查地图，拒绝碎片文档堆砌</text>
-  <line x1="360" y1="116" x2="348" y2="136" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrowSlate)" />
-  <line x1="460" y1="116" x2="472" y2="136" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrowSlate)" />
-  <rect x="292" y="142" width="112" height="58" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="1.3" filter="url(#cardShadow)" />
-  <text x="348" y="167" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f46">增量合并旧词条</text>
-  <text x="348" y="186" text-anchor="middle" font-size="11" fill="#047857">CONFLICT 显式标注</text>
-  <rect x="416" y="142" width="112" height="58" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.3" filter="url(#cardShadow)" />
-  <text x="472" y="167" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e40af">新建主题词条</text>
-  <text x="472" y="186" text-anchor="middle" font-size="11" fill="#2563eb">标准 Frontmatter</text>
-  <line x1="348" y1="200" x2="365" y2="220" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrowSlate)" />
-  <line x1="472" y1="200" x2="455" y2="220" stroke="#64748b" stroke-width="1.4" marker-end="url(#arrowSlate)" />
-  <rect x="292" y="226" width="236" height="54" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" filter="url(#cardShadow)" />
-  <text x="410" y="249" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">Git 自动留痕 + /wiki organize</text>
-  <text x="410" y="268" text-anchor="middle" font-size="11" fill="#b45309">随时 Diff 回滚 · 定期去重修复内链</text>
-  <line x1="544" y1="158" x2="594" y2="158" stroke="#3b82f6" stroke-width="2" marker-end="url(#arrowBlue)" />
-  <text x="569" y="148" text-anchor="middle" font-size="11" font-weight="600" fill="#2563eb">消费交付</text>
-  <rect x="602" y="20" width="198" height="278" rx="12" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.5" />
-  <text x="701" y="48" text-anchor="middle" font-size="13.5" font-weight="700" fill="#5b21b6">查阅、微调与交付</text>
-  <rect x="618" y="68" width="166" height="58" rx="8" fill="#ffffff" stroke="#8b5cf6" stroke-width="1.3" filter="url(#cardShadow)" />
-  <text x="701" y="92" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">本地 Web 工作台</text>
-  <text x="701" y="111" text-anchor="middle" font-size="11" fill="#64748b">秒搜 · 内链 · 在线改图</text>
-  <rect x="618" y="142" width="166" height="58" rx="8" fill="#ffffff" stroke="#6366f1" stroke-width="1.3" filter="url(#cardShadow)" />
-  <text x="701" y="166" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">一键导出 Word</text>
-  <text x="701" y="185" text-anchor="middle" font-size="11" fill="#64748b">矢量 SVG + 高清 PNG</text>
-  <rect x="618" y="216" width="166" height="58" rx="8" fill="#ffffff" stroke="#10b981" stroke-width="1.3" filter="url(#cardShadow)" />
-  <text x="701" y="240" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">按需反哺 AI</text>
-  <text x="701" y="259" text-anchor="middle" font-size="11" fill="#64748b">/wiki 查 · 不污染上下文</text>
-  <text x="410" y="322" text-anchor="middle" font-size="11.5" fill="#64748b">纯本地 Markdown + Git · 零第三方 API Key · 三端共享知识资产</text>
+
+  <rect x="0" y="0" width="172" height="282" rx="10" fill="#f3f6f4" />
+  <text x="14" y="27" font-size="12" font-weight="600" fill="#56625b">AI 编程对话入口</text>
+  <rect x="14" y="46" width="144" height="44" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="28" y="73" font-size="13" font-weight="600" fill="#17211c">Antigravity</text>
+  <rect x="14" y="98" width="144" height="44" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="28" y="125" font-size="13" font-weight="600" fill="#17211c">Claude Code</text>
+  <rect x="14" y="150" width="144" height="44" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="28" y="177" font-size="13" font-weight="600" fill="#17211c">Codex CLI</text>
+  <path d="M 86 198 V 214.5" fill="none" stroke="#56625b" stroke-width="1.2" marker-end="url(#headMuted)" />
+  <rect x="14" y="218" width="144" height="44" rx="6" fill="#1d6b52" />
+  <text x="28" y="245" font-size="12.5" font-weight="600" fill="#ffffff">输入 /wiki 即时沉淀</text>
+
+  <path d="M 180 141 H 218.5" fill="none" stroke="#17211c" stroke-width="1.4" marker-end="url(#headInk)" />
+  <text x="200" y="130" text-anchor="middle" font-size="11" fill="#56625b">热上下文</text>
+
+  <rect x="228" y="0.6" width="264" height="280.8" rx="10" fill="#f3f6f4" stroke="#1d6b52" stroke-width="1.2" />
+  <text x="242" y="27" font-size="12" font-weight="600" fill="#1d6b52">本地活体 Wiki</text>
+  <text x="478" y="27" text-anchor="end" font-size="11" font-family="'SF Mono', Menlo, Consolas, monospace" fill="#56625b">~/ai-wiki</text>
+  <rect x="242" y="46" width="236" height="50" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="256" y="67" font-size="13" font-weight="600" fill="#17211c">_index.md 导航地图</text>
+  <text x="256" y="85" font-size="11" fill="#56625b">先查地图，拒绝碎片文档堆砌</text>
+  <path d="M 360 96 V 110 H 298 V 120.5" fill="none" stroke="#56625b" stroke-width="1.2" marker-end="url(#headMuted)" />
+  <path d="M 360 110 H 422 V 120.5" fill="none" stroke="#56625b" stroke-width="1.2" marker-end="url(#headMuted)" />
+  <rect x="242" y="124" width="113" height="56" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="254" y="147" font-size="12.5" font-weight="600" fill="#17211c">增量合并旧词条</text>
+  <text x="254" y="166" font-size="11" fill="#8a4b12">标出 CONFLICT</text>
+  <rect x="365" y="124" width="113" height="56" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="377" y="147" font-size="12.5" font-weight="600" fill="#17211c">新建主题词条</text>
+  <text x="377" y="166" font-size="11" fill="#56625b">标准 Frontmatter</text>
+  <path d="M 298 180 V 194 H 422 V 180" fill="none" stroke="#56625b" stroke-width="1.2" />
+  <path d="M 360 194 V 204.5" fill="none" stroke="#56625b" stroke-width="1.2" marker-end="url(#headMuted)" />
+  <rect x="242" y="208" width="236" height="54" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="256" y="230" font-size="12.5" font-weight="600" fill="#17211c">Git 自动留痕 + /wiki organize</text>
+  <text x="256" y="248" font-size="11" fill="#56625b">随时 Diff 回滚 · 定期去重修复内链</text>
+
+  <path d="M 500 141 H 538.5" fill="none" stroke="#17211c" stroke-width="1.4" marker-end="url(#headInk)" />
+  <text x="520" y="130" text-anchor="middle" font-size="11" fill="#56625b">消费交付</text>
+
+  <rect x="548" y="0" width="172" height="282" rx="10" fill="#f3f6f4" />
+  <text x="562" y="27" font-size="12" font-weight="600" fill="#56625b">查阅、微调与交付</text>
+  <rect x="562" y="46" width="144" height="60" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="576" y="72" font-size="13" font-weight="600" fill="#17211c">本地 Web 工作台</text>
+  <text x="576" y="91" font-size="11" fill="#56625b">秒搜 · 内链 · 在线改图</text>
+  <rect x="562" y="124" width="144" height="60" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="576" y="150" font-size="13" font-weight="600" fill="#17211c">一键导出 Word</text>
+  <text x="576" y="169" font-size="11" fill="#56625b">矢量 SVG + 高清 PNG</text>
+  <rect x="562" y="202" width="144" height="60" rx="6" fill="#ffffff" stroke="#c9d3cd" />
+  <text x="576" y="228" font-size="13" font-weight="600" fill="#17211c">按需反哺 AI</text>
+  <text x="576" y="247" font-size="11" fill="#56625b">/wiki 查 · 不污染上下文</text>
+
+  <text x="0" y="310" font-size="11" fill="#56625b">纯本地 Markdown + Git · 零第三方 API Key · 三端共享知识资产</text>
 </svg>
 \`\`\`
 

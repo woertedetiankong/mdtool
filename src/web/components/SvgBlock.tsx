@@ -101,7 +101,7 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
       <div className="mermaid-card">
         {!compact && (
           <div className="mermaid-toolbar">
-            <span className="mermaid-toolbar-title">矢量架构图 (SVG)</span>
+            <span className="mermaid-toolbar-title">架构图</span>
             <div className="mermaid-toolbar-actions">
               {onEdit && (
                 <button className="btn btn-sm" onClick={onEdit} title="在线修改 SVG 源码并实时预览">
@@ -153,12 +153,14 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
             title={!compact ? '点击放大查看' : undefined}
           >
             {isolated ? (
-              <div className="svg-native-inner">
+              <div className="svg-native-inner" style={{ maxWidth: `${naturalWidth}px` }}>
                 <img src={imageSrc} alt="SVG 图" style={{ width: '100%', height: 'auto', display: 'block' }} />
               </div>
             ) : (
               <div
                 className="svg-native-inner"
+                // Never drawn larger than it was designed, so its type keeps its real size
+                style={{ maxWidth: `${naturalWidth}px` }}
                 dangerouslySetInnerHTML={{ __html: safeSvg }}
               />
             )}
@@ -217,12 +219,14 @@ export const SvgBlock: React.FC<SvgBlockProps> = ({ code, onEdit, compact = fals
             >
               {isolated ? (
                 <img
+                  className="svg-native-zoom"
                   src={imageSrc}
                   alt="SVG 图"
                   style={{ width: `${Math.round(naturalWidth * zoomScale)}px`, margin: '0 auto', display: 'block' }}
                 />
               ) : (
                 <div
+                  className="svg-native-zoom"
                   style={{
                     width: `${Math.round(naturalWidth * zoomScale)}px`,
                     margin: '0 auto',

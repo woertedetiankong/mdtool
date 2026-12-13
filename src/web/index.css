@@ -535,14 +535,15 @@ textarea {
   margin: 14px auto;
 }
 
-/* Mermaid Card */
+/* Diagram frame (Mermaid and native SVG): a figure on the page. A hairline, a quiet label, and
+   actions that appear when the figure is pointed at or reached by keyboard. */
 .mermaid-card {
-  margin: 20px 0;
+  position: relative;
+  margin: 28px 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-elevated);
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
 }
 
 .mermaid-toolbar {
@@ -551,9 +552,8 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--border);
+  min-height: 40px;
+  padding: 8px 10px 0 18px;
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 1.5;
@@ -563,17 +563,49 @@ textarea {
 .mermaid-toolbar-title {
   white-space: nowrap;
   flex-shrink: 0;
+  letter-spacing: 0.04em;
 }
 
 .mermaid-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.mermaid-card:hover .mermaid-toolbar-actions,
+.mermaid-card:focus-within .mermaid-toolbar-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .mermaid-toolbar-actions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mermaid-toolbar-actions {
+    transition: none;
+  }
+}
+
+.mermaid-toolbar-actions .btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.mermaid-toolbar-actions .btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
 }
 
 .mermaid-canvas {
-  padding: 18px 16px;
+  padding: 14px 28px 30px;
   display: flex;
   justify-content: center;
   overflow-x: auto;
@@ -1049,19 +1081,11 @@ textarea {
   cursor: help;
 }
 
-/* Enhanced Mermaid & Native SVG Visual Polish */
-.mermaid-styled svg .node rect,
-.mermaid-styled svg .node polygon {
-  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.06));
-}
-
+/* Native SVG diagrams carry their own (light, printed-page) colours so they export to Word as
+   drawn. In the dark theme they are shown as their negative with hues turned back, which gives
+   light ink on the dark page instead of a white slab. */
 .svg-native-canvas {
-  background: #ffffff;
-  padding: 20px 18px;
-}
-
-[data-theme='dark'] .svg-native-canvas {
-  background: #f8fafc;
+  background: var(--bg-elevated);
 }
 
 .svg-native-inner {
@@ -1073,6 +1097,13 @@ textarea {
   width: 100%;
   height: auto;
   display: block;
+}
+
+[data-theme='dark'] .svg-native-inner > svg,
+[data-theme='dark'] .svg-native-inner > img,
+[data-theme='dark'] .svg-native-zoom > svg,
+[data-theme='dark'] img.svg-native-zoom {
+  filter: invert(0.9) hue-rotate(180deg);
 }
 
 /* Excalidraw Fullscreen Modal */
