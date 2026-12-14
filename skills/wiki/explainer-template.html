@@ -51,7 +51,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 2.3rem; line-height
 .source a { color: var(--pine); }
 #toggle { min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 22px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
 #toggle:hover { background: var(--lane); }
-#toggle:focus-visible, a:focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
+#toggle:focus-visible, a:focus-visible, .leads button:focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
 .thesis { margin: 0; padding: 18px 22px; background: var(--lane); border-radius: 10px; font-family: var(--font-display); font-size: 1.12rem; line-height: 1.85; max-width: 820px; }
 .groups { display: flex; flex-direction: column; gap: 52px; }
 .group { display: flex; flex-direction: column; gap: 28px; }
@@ -68,6 +68,9 @@ h1 { margin: 0; font-family: var(--font-display); font-size: 2.3rem; line-height
 .box { margin: 0; padding: 10px 14px; background: var(--lane); border-radius: 6px; font-size: 14.5px; line-height: 1.65; }
 .box span { display: block; font-size: 12.5px; color: var(--muted); }
 .next { margin: 0; font-size: 14.5px; color: var(--pine); }
+.leads { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14.5px; }
+.leads button { padding: 0; border: 0; background: none; color: var(--pine); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.leads button:hover { text-decoration: none; }
 .fig { margin: 0; }
 .fig.wide { overflow-x: auto; }
 .fig canvas { display: block; width: 100%; height: auto; border-radius: 10px; }
@@ -205,7 +208,13 @@ function filmstrip(g, t, o) {
 
 /* The words. Plain text only.
    - sections[].entries[].id must match a key in SCENES and is what a note puts after the #.
-   - Optional: lede, source, thesis, footer, numbered, and per entry sub, box, next.
+   - Optional: lede, source, thesis, footer, numbered, and per entry sub, box, check, next, leads.
+   - box is one labelled note. For a word the reader will say to an AI, it is a sentence they could
+     send as it stands, and check says what to look at to tell the AI did it right. For a term that
+     is there to make an article readable, box holds the article's evidence and there is no check.
+   - next is one sentence that leads on from this term. leads lists the ids of the entries it leads
+     to, e.g. leads: ['impact-frame']; the page shows them as links. Leave both out for a word that
+     stands on its own.
    - alt says what the two lanes show, for readers who cannot see the animation. */
 const PAGE = {
   lang: 'zh-CN',
@@ -219,6 +228,7 @@ const PAGE = {
       { id: 'hitstop', term: 'hitstop', sub: '顿帧',
         gloss: '攻击命中的瞬间，双方定住几帧，这一下就显得有分量。',
         box: { label: '可以这样对 AI 说', text: '命中时加 6 帧 hitstop，重击再长一些。' },
+        check: { label: '怎么看出做对了', text: '逐帧看命中的瞬间：攻击方和目标都定住 6 帧，然后才弹开。' },
         next: '',
         alt: '方块撞上目标：左边一碰就弹开，右边先定住几帧再弹开' },
     ] },
@@ -314,7 +324,18 @@ const SCENES = {
         words.append(h3);
         if (e.gloss) words.append(el('p', 'gloss', e.gloss));
         if (e.box && e.box.text) { const p = el('p', 'box'); if (e.box.label) p.append(el('span', '', e.box.label)); p.append(e.box.text); words.append(p); }
+        if (e.check && e.check.text) { const p = el('p', 'box'); if (e.check.label) p.append(el('span', '', e.check.label)); p.append(e.check.text); words.append(p); }
         if (e.next) words.append(el('p', 'next', e.next));
+        const leads = (e.leads || []).map((id) => entries.find((o) => o.id === id)).filter((o) => o && o.id !== e.id);
+        if (leads.length) {
+          const p = el('p', 'leads');
+          leads.forEach((o) => {                              // a button, not #id: a fragment here means "show only this figure"
+            const b = el('button', '', '→ ' + (o.term || o.id)); b.type = 'button';
+            b.addEventListener('click', () => { const target = document.getElementById(o.id); if (target) target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); });
+            p.append(b);
+          });
+          words.append(p);
+        }
         article.append(words, figure(e)); group.append(article);
       });
       main.append(group);
