@@ -637,7 +637,7 @@ async function buildBlocks(tokens: Token[], docPath: string): Promise<Array<Para
       case 'blockquote': {
         const t = token as Tokens.Blockquote;
         const rawText = t.text.trim();
-        const alertMatch = rawText.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*([^\n]*)([\s\S]*)$/i);
+        const alertMatch = rawText.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|DETAILS)\]\s*([^\n]*)([\s\S]*)$/i);
 
         if (alertMatch) {
           const typeKey = alertMatch[1].toUpperCase();

@@ -499,14 +499,10 @@ function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & 
       const newlineIdx = firstLeaf.indexOf('\n');
       const firstLine = newlineIdx >= 0 ? firstLeaf.slice(0, newlineIdx) : firstLeaf;
       const restOfLeaf = newlineIdx >= 0 ? firstLeaf.slice(newlineIdx + 1) : '';
-      const match = firstLine.trim().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i);
+      const match = firstLine.trim().match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|DETAILS)\]\s*(.*)$/i);
 
       if (match) {
-        const type = match[1].toUpperCase() as AlertType;
         const customTitle = match[2]?.trim();
-        const cfg = ALERT_CONFIG[type];
-        const Icon = cfg.icon;
-
         const remainingPChildren = [
           ...(restOfLeaf ? [restOfLeaf] : []),
           ...pChildren.slice(1),
@@ -515,6 +511,24 @@ function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & 
         const hasRemainingInFirstP = remainingPChildren.some(
           (n) => !(typeof n === 'string' && n.trim() === ''),
         );
+
+        // > [!DETAILS] title: a block that stays folded until the reader opens it. The text is all
+        // in the note, so an agent reading the file sees it; a person reading is not slowed by it.
+        if (match[1].toUpperCase() === 'DETAILS') {
+          return (
+            <details className="md-fold">
+              <summary>{customTitle || '展开细节'}</summary>
+              <div className="md-fold-body">
+                {hasRemainingInFirstP && <p>{remainingPChildren}</p>}
+                {restBlocks}
+              </div>
+            </details>
+          );
+        }
+
+        const type = match[1].toUpperCase() as AlertType;
+        const cfg = ALERT_CONFIG[type];
+        const Icon = cfg.icon;
 
         return (
           <div className={`md-alert ${cfg.cls}`}>
