@@ -5,266 +5,423 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>动画图解</title>
 <!--
-  Animated explainer for an MDTool wiki. One file, no network, opens in any browser.
+  Animated explainer for an MDTool wiki, in the paper style (纸面图解): warm paper, ink, cards,
+  highlighter and stamps. One file, no network, opens in any browser.
 
   HOW TO USE THIS TEMPLATE
   1. Copy it to <WIKI_DIR>/assets/<note-slug>/explainer.html (keep the name explainer.html).
-  2. Edit ONLY the block between "EDIT FROM HERE" and "EDIT UP TO HERE": the words (PAGE) and
-     the animations (SCENES). Leave the style and the two engine scripts as they are.
-  3. In the note, show one animation with
-        ![what the animation shows](../../assets/<note-slug>/explainer.html#<scene-id>)
-     Opened without a #scene-id the file is a full page with every entry.
-  4. Check it: explainer.html#still=1 shows every animation frozen at its key moment
-     (scene.still), which is the frame to screenshot and inspect.
+  2. Edit ONLY the block between "EDIT FROM HERE" and "EDIT UP TO HERE": the words (PAGE), the
+     optional shared picture (MAP) and the animations (SCENES). Leave the style and the engine as they are.
+  3. In the note, show one figure with
+        ![what the figure shows](../../assets/<note-slug>/explainer.html#<entry-id>)
+     Opened without an #entry-id the file is a full page with every entry.
+  4. Check it: explainer.html#check=1 makes the page test its own sheets and list, at its top, text or
+     shapes that leave a sheet, texts on top of each other, text under size 13, text lying on a line,
+     and sheets in which shapes only appear whole. explainer.html#still=1 freezes every figure at its key moment
+     (scene.still), the frame to screenshot and inspect; #at=50 freezes them half-way through the loop instead (any number
+     from 0 to 100), to see what has moved. Look at it at two widths: about 720 px (a note's column)
+     and 1200 px.
 
-  Everything you put in PAGE is shown as plain text (no HTML).
+  Each entry is shown as a paper plate: its animation on a sheet, and beside it (or under it, when
+  narrow) up to three short notes in HTML: where the term sits in the shared picture, one number,
+  and one caution. The notes are text, not drawing, so they stay readable at any width.
+  Inside a note only the caption and the sheet are shown, on the note's own paper, and the three
+  notes are folded behind a button: the note's text already says them.
+  Everything you put in PAGE is shown as plain text, except **double stars** in the thesis, which
+  become a highlighter mark.
 -->
 <style>
 :root {
-  --paper: #fbfcfb; --lane: #eef4f0; --card: #ffffff; --ink: #17211c; --muted: #56625b; --line: #d3dcd6;
-  --pine: #1d6b52; --pine-soft: #d6e9df; --rust: #a6480c; --rust-soft: #f6e3d2;
-  --font-display: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, "Times New Roman", serif;
-  --font-word: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Songti SC", serif;
-  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --page: #ECE5D7; --ink: #1E1C19; --ink2: #57514A; --mute: #8E867B; --rule: #D6CDBE; --card: #FBF8F2;
+  --t0: #6E7F96; --t1: #2F8A7E; --t2: #B8322A; --hib: rgba(244, 207, 85, .55);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Songti SC", serif;
+  --zh: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: "SF Mono", Menlo, Consolas, monospace;
+  /* the plate is always paper, also in the dark theme: a printed sheet lying on a dark desk */
+  --p-paper: #F3EEE4; --p-ink: #1E1C19; --p-ink2: #57514A; --p-mute: #8E867B; --p-rule: #D6CDBE; --p-card: #FBF8F2;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --paper: #121815; --lane: #1a231f; --card: #212c27; --ink: #e4ebe6; --muted: #9aaaa1; --line: #33413a;
-    --pine: #6fcda8; --pine-soft: #1f4234; --rust: #eaa566; --rust-soft: #4a3220;
-  }
+  :root:not([data-theme="light"]) { color-scheme: dark; --page: #1D1B18; --ink: #EDE6D8; --ink2: #CDC4B5; --mute: #9C9385; --rule: #3B362F; --card: #27241F; --t1: #4FB3A5; --t2: #E0685D; --hib: rgba(244, 207, 85, .22); }
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --paper: #121815; --lane: #1a231f; --card: #212c27; --ink: #e4ebe6; --muted: #9aaaa1; --line: #33413a;
-  --pine: #6fcda8; --pine-soft: #1f4234; --rust: #eaa566; --rust-soft: #4a3220;
-}
+:root[data-theme="dark"] { color-scheme: dark; --page: #1D1B18; --ink: #EDE6D8; --ink2: #CDC4B5; --mute: #9C9385; --rule: #3B362F; --card: #27241F; --t1: #4FB3A5; --t2: #E0685D; --hib: rgba(244, 207, 85, .22); }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.7; }
-.wrap { max-width: 1120px; margin: 0 auto; padding: 40px 24px 72px; display: flex; flex-direction: column; gap: 44px; }
-.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
-.top-text { flex: 1 1 420px; display: flex; flex-direction: column; gap: 10px; max-width: 660px; }
-h1 { margin: 0; font-family: var(--font-display); font-size: 2.3rem; line-height: 1.25; font-weight: 700; text-wrap: balance; }
-.lede { margin: 0; color: var(--muted); }
-.source { margin: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.source a { color: var(--pine); }
-#toggle { min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 22px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
-#toggle:hover { background: var(--lane); }
-#toggle:focus-visible, a:focus-visible, .leads button:focus-visible { outline: 2px solid var(--pine); outline-offset: 3px; }
-.thesis { margin: 0; padding: 18px 22px; background: var(--lane); border-radius: 10px; font-family: var(--font-display); font-size: 1.12rem; line-height: 1.85; max-width: 820px; }
-.groups { display: flex; flex-direction: column; gap: 52px; }
-.group { display: flex; flex-direction: column; gap: 28px; }
-.group > h2 { margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--ink); font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.group > h2 span { font-family: var(--font-body); font-size: 13px; font-weight: 400; color: var(--muted); }
-.entry { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 16px 32px; align-items: start; }
-.entry.wide { grid-template-columns: minmax(0, 1fr); }
-.entry.wide .entry-text { max-width: 660px; }
-.entry-text { display: flex; flex-direction: column; gap: 8px; }
-.entry h3 { margin: 0; font-family: var(--font-word); font-size: 1.6rem; line-height: 1.2; font-weight: 700; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.entry h3 .num { font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--paper); background: var(--ink); border-radius: 11px; min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; align-self: center; }
-.entry h3 .sub { font-family: var(--font-display); font-size: 1.05rem; font-weight: 400; color: var(--muted); }
+body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.75; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 44px 28px 72px; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 28px; flex-wrap: wrap; }
+.top-text { flex: 1 1 460px; max-width: 780px; }
+.kicker { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; letter-spacing: 2px; color: var(--mute); }
+h1 { margin: 0; font-family: var(--zh); font-size: 2.3rem; line-height: 1.3; font-weight: 900; text-wrap: balance; }
+.lede { margin: 10px 0 0; color: var(--ink2); }
+.source { margin: 8px 0 0; font-size: 14px; color: var(--mute); overflow-wrap: anywhere; }
+.source a { color: var(--t1); }
+#toggle { flex: none; min-height: 44px; padding: 0 20px; border: 1.5px solid var(--ink); border-radius: 22px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; }
+#toggle:hover { background: var(--card); }
+#toggle:focus-visible, a:focus-visible, .leads button:focus-visible { outline: 2px solid var(--t1); outline-offset: 3px; }
+.thesis { margin: 28px 0 0; padding: 20px 24px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 8px 24px rgba(70, 50, 20, .08); font-family: var(--zh); font-size: 1.1rem; line-height: 1.9; }
+.thesis b { background: linear-gradient(transparent 55%, var(--hib) 55%); font-weight: 700; }
+.group { margin-top: 56px; }
+.group > h2 { margin: 0; padding-bottom: 10px; border-bottom: 2px solid var(--ink); font-family: var(--zh); font-size: 1.45rem; font-weight: 900; display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; }
+.group > h2 .tag { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 1.5px; color: #fff; padding: 3px 9px; border-radius: 4px; background: var(--ink); }
+.group > h2 .tag.t-1 { color: var(--page); }
+.group > h2 .note { font-family: var(--sans); font-size: 14px; font-weight: 400; color: var(--mute); }
+.entry { margin-top: 36px; }
+.entry h3 { margin: 0; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; font-family: var(--serif); font-size: 1.7rem; font-weight: 600; line-height: 1.25; }
+.num { align-self: center; flex: none; font-family: var(--mono); font-size: 14px; font-weight: 700; color: #fff; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: var(--p-ink); }
+.entry h3 .sub { font-family: var(--zh); font-size: 1.15rem; font-weight: 700; color: var(--ink2); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; margin-top: 10px; }
 .gloss { margin: 0; }
-.box { margin: 0; padding: 10px 14px; background: var(--lane); border-radius: 6px; font-size: 14.5px; line-height: 1.65; }
-.box span { display: block; font-size: 12.5px; color: var(--muted); }
-.next { margin: 0; font-size: 14.5px; color: var(--pine); }
-.leads { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14.5px; }
-.leads button { padding: 0; border: 0; background: none; color: var(--pine); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.boxes { display: flex; flex-direction: column; gap: 10px; }
+.box { margin: 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; font-size: 14.5px; line-height: 1.7; color: var(--ink2); }
+.box span { display: block; font-size: 12px; letter-spacing: 1px; color: var(--mute); margin-bottom: 2px; }
+.next { margin: 10px 0 0; color: var(--t1); font-size: 15px; }
+.leads { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.leads button { padding: 0; border: 0; background: none; color: var(--t1); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .leads button:hover { text-decoration: none; }
-.fig { margin: 0; }
-.fig.wide { overflow-x: auto; }
-.fig canvas { display: block; width: 100%; height: auto; border-radius: 10px; }
-.missing { margin: 0; padding: 16px; background: var(--rust-soft); color: var(--rust); border-radius: 8px; font-size: 14px; }
-footer { color: var(--muted); font-size: 14px; }
-/* Inside a note: one figure, nothing else. */
-html.embed .wrap { max-width: none; padding: 0; gap: 0; }
-html.embed .fig canvas { cursor: pointer; }
-@media (max-width: 780px) {
-  .wrap { padding: 28px 16px 56px; gap: 36px; }
-  h1 { font-size: 1.9rem; }
-  .entry { grid-template-columns: minmax(0, 1fr); }
+footer { margin-top: 64px; padding-top: 16px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--mute); }
+.missing { margin: 0; padding: 16px; color: var(--t2); }
+
+/* ---- the plate: one paper sheet per entry ---- */
+.plate { margin: 16px 0 0; padding: 18px 20px 20px; border-radius: 10px; color: var(--p-ink); background-color: var(--p-paper);
+  background-image: radial-gradient(ellipse at 50% 45%, rgba(120, 90, 40, 0) 55%, rgba(120, 90, 40, .08) 100%), var(--grain, none);
+  box-shadow: 0 10px 30px rgba(70, 50, 20, .14), 0 0 0 1px rgba(70, 50, 20, .08); }
+.plate-body { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.plate.has-side .plate-body { grid-template-areas: "stage" "side"; }
+.stage { min-width: 0; }
+.plate.has-side .stage { grid-area: stage; }
+.cap { margin: 0 0 8px; font-weight: 700; font-size: 16px; line-height: 1.5; }
+.cap span { display: block; font-weight: 400; font-size: 13px; color: var(--p-mute); }
+.stage canvas { display: block; width: 100%; height: auto; }
+.plate.has-side .side { grid-area: side; }
+.side { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; }
+.side .where { grid-row: span 2; }
+.side .card { padding: 10px 14px 12px; background: var(--p-card); border: 1px solid var(--p-rule); border-radius: 8px; box-shadow: 0 4px 14px rgba(70, 50, 20, .1); }
+.side .where { background: #F4EFE6; }
+.side .lab { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: var(--p-mute); margin-bottom: 6px; }
+.side .lab b { font-weight: 700; }
+.side p { margin: 0; font-size: 15px; line-height: 1.6; }
+.side .number p { font-weight: 600; }
+.side .limit { padding: 4px 4px 0; }
+.side .limit .lab { color: #B8322A; justify-content: flex-start; }
+.side .limit .lab b { background: linear-gradient(transparent 20%, rgba(244, 207, 85, .6) 20%, rgba(244, 207, 85, .6) 90%, transparent 90%); padding: 0 3px; }
+.side .limit p { font-size: 14.5px; color: var(--p-ink2); }
+.where canvas { display: block; width: 100%; height: auto; }
+.chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.chips span { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1.2px solid var(--p-rule); border-radius: 8px; background: var(--p-card); font-size: 14px; color: var(--p-mute); }
+.chips span i { font-style: normal; font-family: var(--mono); font-size: 11px; font-weight: 700; color: #fff; background: var(--p-mute); min-width: 20px; height: 20px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; }
+.chips span.on { color: var(--p-ink); font-weight: 700; border-width: 2px; }
+@media (min-width: 980px) {
+  .plate.has-side .plate-body { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "side stage"; }
+  .side { grid-template-columns: minmax(0, 1fr); }
+  .side .where { grid-row: auto; }
+  .chips { grid-template-columns: 1fr; gap: 6px; }
 }
+@media (max-width: 560px) {
+  .side { grid-template-columns: minmax(0, 1fr); }
+  .side .where { grid-row: auto; }
+  .cols { grid-template-columns: 1fr; }
+  .wrap { padding: 28px 16px 56px; }
+  h1 { font-size: 1.8rem; }
+  .plate { padding: 14px 12px 14px; }
+}
+.plate canvas.play { cursor: pointer; }
+/* a term with nothing to animate (plain: true): its notes only, side by side */
+.plate.plain { padding: 14px 16px 16px; }
+.plate.plain .side { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.plate.plain .side > * { flex: 1 1 220px; }
+.plate.plain .side > .where { flex: 0 1 300px; }
+/* #check=1: what the page found wrong with its own sheets */
+.check { margin: 0 0 28px; padding: 14px 18px; border: 1.5px solid var(--t2); border-radius: 8px; background: var(--card); font-size: 14px; line-height: 1.7; }
+.check.ok { border-color: var(--t1); }
+.check h2 { margin: 0; font-size: 15px; }
+.check ul { margin: 6px 0 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+.check li.look, .check p { color: var(--ink2); }
+.check li b { font-family: var(--mono); font-size: 13px; }
+.check p { margin: 6px 0 0; font-size: 13px; }
+html.embed .check { margin: 12px 0 0; }
+/* under each sheet: play or pause, and a line that shows how far the loop has run and can be dragged */
+.ctl { display: flex; align-items: center; gap: 4px; margin: 4px 0 -6px -8px; }
+.ctl button { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--p-ink2); cursor: pointer; display: grid; place-items: center; }
+.ctl button:hover { background: rgba(70, 50, 20, .08); color: var(--p-ink); }
+.ctl svg { display: block; width: 12px; height: 12px; fill: currentColor; }
+.bar { position: relative; flex: 1; height: 28px; cursor: pointer; touch-action: none; }
+.bar::before, .bar i { content: ''; position: absolute; left: 0; top: 50%; width: 100%; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--p-rule); }
+.bar i { background: var(--p-ink2); transform-origin: 0 50%; transform: scaleX(0); }
+.bar b { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--p-ink); opacity: 0; transition: opacity .15s; }
+.bar:hover b, .bar:focus-visible b, .bar.drag b { opacity: 1; }
+.ctl button:focus-visible, .bar:focus-visible { outline: 2px solid #2F8A7E; outline-offset: -2px; border-radius: 14px; }
+/* Inside a note: the caption, the sheet and its line; the notes beside it are folded behind a button. */
+html.embed body { background: transparent; }
+html.embed .wrap { max-width: none; padding: 0; }
+html.embed .plate { margin: 0; box-shadow: 0 0 0 1px rgba(70, 50, 20, .1); }
+/* on a light note the sheet lies straight on the note's own paper; on a dark one it keeps its sheet (the drawing is ink on paper) */
+html.embed:not(.on-dark) .plate { padding: 0; border-radius: 0; background: none; box-shadow: none; }
+html.embed .ctl { margin-bottom: 0; }
+html.embed:not(.on-dark) .ctl { margin-left: 0; }
+html.embed:not(.on-dark) .side { padding: 0 1px 16px; }   /* room for the cards' shadows, which the frame would cut */
+.side[hidden] { display: none; }
+.ctl .more { width: auto; margin-left: 6px; padding: 0 10px; border-radius: 14px; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; color: var(--p-mute); white-space: nowrap; }
+.ctl .more::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.ctl .more[aria-expanded="true"]::after { transform: translateY(1px) rotate(-135deg); }
 </style>
 </head>
 <body>
 <div class="wrap" id="app"></div>
 
 <script>
-/* ENGINE, part 1: what a scene can draw with. Do not edit. */
+/* ENGINE, part 1: what a scene can draw with. Do not edit.
+   Coordinates are design units: a sheet is 720 wide (scene.H tall, 420 by default); a lane of a
+   two-lane scene is 348 x scene.H (300 by default). Text sizes are in the same units, and the sheet
+   is shown about 720 px wide inside a note, so size 13 is the smallest text that still reads. */
 'use strict';
-const LW = 348, LH = 280, GAP = 24, WIDE = LW * 2 + GAP;   // one lane is 348 x 280; a wide scene is 720 x H
+let ctx = null;                                                    // the canvas being drawn; set by the engine
+const SW = 720, LW = 348, GAP = 24;
+const C = { paper: '#F3EEE4', paper2: '#EAE3D6', card: '#FBF8F2', ink: '#1E1C19', ink2: '#57514A', mute: '#8E867B', rule: '#D6CDBE',
+  hi: '#F4CF55', stamp: '#B8322A', slate: '#6E7F96', coral: '#D4572F', teal: '#2F8A7E', amber: '#D29522', violet: '#5B4FA0' };
+C.on = C.teal; C.bad = C.stamp;                                    // two-lane scenes: what the term adds, what goes wrong
+const TIER = { 0: C.slate, 1: C.teal, 2: C.stamp };
+const F = { sans: '-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif',
+  serif: '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Songti SC",serif',
+  zh: '"Songti SC","Noto Serif SC","Source Han Serif SC",serif', mono: '"SF Mono",Menlo,Consolas,monospace' };
+
+/* timing: t is seconds since the loop began; draw the whole frame from t alone */
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const seg = (t, a, b) => clamp((t - a) / (b - a));           // 0..1 progress of t through [a, b]
-const between = (t, a, b) => t >= a && t < b;
-const ease = (x) => x * x * (3 - 2 * x);
-const easeOut = (x) => 1 - (1 - x) * (1 - x);
+const ramp = (t, a, b) => clamp((t - a) / (b - a));               // 0..1 progress of t through [a, b]
+const eo = (x) => 1 - Math.pow(1 - x, 3);                          // ease out
+const eio = (x) => (x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const eback = (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const ap = (t, a, d = .5) => eo(ramp(t, a, a + d));                // "appear from time a": 0 → 1 over d seconds
 const lerp = (a, b, x) => a + (b - a) * x;
-const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
-const MONO = '"SF Mono", Menlo, Consolas, monospace';
+const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };   // fixed noise, same every frame
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+function mix(a, b, t) { const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16); const c = (s) => Math.round(lerp(x >> s & 255, y >> s & 255, t)); return '#' + ((c(16) << 16) | (c(8) << 8) | c(0)).toString(16).padStart(6, '0'); }
+/* position at time t along keys [[time, x, y], ...], eased; walk: constant speed, a 4th number hops */
+function along(keys, t) { if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+  for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) { const p = eio(ramp(t, keys[i - 1][0], keys[i][0])); return [lerp(keys[i - 1][1], keys[i][1], p), lerp(keys[i - 1][2], keys[i][2], p)]; }
+  const k = keys[keys.length - 1]; return [k[1], k[2]]; }
+function walk(keys, t) { if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
+  for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) { const a = keys[i - 1], b = keys[i], p = ramp(t, a[0], b[0]); return [lerp(a[1], b[1], p), lerp(a[2], b[2], p) - (b[3] ? Math.sin(Math.PI * p) * b[3] : 0)]; }
+  const k = keys[keys.length - 1]; return [k[1], k[2]]; }
+/* motion. cyc: a phase that goes 0 → 1 again and again, every `period` seconds from time t0 (for what keeps going round) */
+const cyc = (t, period, t0 = 0) => (t < t0 ? 0 : ((t - t0) % period) / period);
+/* spot: the point a fraction p (0..1) of the way along a polyline [{x, y}, ...], at constant speed */
+function spot(pts, p) { const L = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); L.push(d); tot += d; }
+  let r = clamp(p) * tot;
+  for (let i = 0; i < L.length; i++) { if (r <= L[i] || i === L.length - 1) { const k = L[i] ? clamp(r / L[i]) : 1; return { x: lerp(pts[i].x, pts[i + 1].x, k), y: lerp(pts[i].y, pts[i + 1].y, k) }; } r -= L[i]; }
+  return { x: pts[0].x, y: pts[0].y }; }
+/* token: something that travels. A disc (or, with o.label, a pill) a fraction p of the way along pts: nothing before
+   p = 0, gone after p = 1 unless o.keep. Returns where it is. o: color, r (7), label, size, ease (false for constant speed), keep */
+function token(pts, p, o = {}) { if (p <= 0 || (p >= 1 && !o.keep)) return null;
+  const q = spot(pts, o.ease === false ? p : eio(clamp(p))), a = Math.min(1, p * 8, o.keep ? 1 : (1 - p) * 8);
+  alpha(a, () => { if (o.label) chip(o.label, q.x, q.y, { align: 'center', color: o.color, size: o.size }); else circle(q.x, q.y, o.r || 7, { fill: o.color || C.ink, stroke: C.card, lw: 2 }); });
+  return q; }
 
-/* Colours by role, filled in for the current theme. on = what the term adds, bad = what goes wrong. */
-const P = { paper: '', lane: '', card: '', ink: '', muted: '', line: '', on: '', onSoft: '', bad: '', badSoft: '' };
+/* text. o: size (15), weight (500), color, align ('left'), base ('middle'), font ('sans' | 'serif' | 'zh' | 'mono'), italic, alpha */
+function font(o) { return `${o.italic ? 'italic ' : ''}${o.weight || 500} ${o.size || 15}px ${F[o.font || 'sans'] || o.font}`; }
+function text(s, x, y, o = {}) { if ((o.alpha ?? 1) <= 0) return; ctx.save(); ctx.globalAlpha *= o.alpha ?? 1; ctx.font = font(o);
+  ctx.fillStyle = o.color || C.ink; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.base || 'middle'; ctx.fillText(s, x, y); ctx.restore(); }
+function measure(s, o = {}) { ctx.save(); ctx.font = font(o); const w = ctx.measureText(s).width; ctx.restore(); return w; }
+/* wrapped text (Chinese and English mixed; English words stay whole); returns the number of lines */
+function wrap(s, maxW, o) { const toks = s.match(/[\x21-\x7E]+|\s+|./gu) || []; const out = []; let cur = '';
+  for (const tk of toks) { const t2 = cur + tk;
+    if (measure(t2, o) > maxW && cur.trim()) { if (/^[，。、；：）」！？,.;:)]/.test(tk)) { out.push(t2); cur = ''; } else { out.push(cur); cur = tk.trimStart(); } } else cur = t2; }
+  if (cur.trim()) out.push(cur); return out; }
+function para(s, x, y, w, o = {}, lh = 22) { const ls = wrap(s, w, o); ls.forEach((l, i) => text(l, x, y + i * lh, o)); return ls.length; }
 
-function kit(ctx) {
-  const g = {
-    ctx,
-    rect(x, y, w, h, o = {}) {                               // o: fill, stroke, lw, r (radius), dash
-      ctx.beginPath();
-      if (o.r) ctx.roundRect(x, y, w, h, o.r); else ctx.rect(x, y, w, h);
-      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
-      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.setLineDash(o.dash || []); ctx.stroke(); ctx.setLineDash([]); }
-    },
-    circle(x, y, r, o = {}) {                                // o: fill, stroke, lw
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
-      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.stroke(); }
-    },
-    line(x1, y1, x2, y2, o = {}) {                           // o: color, lw, cap, dash, dashOffset
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-      ctx.strokeStyle = o.color || P.ink; ctx.lineWidth = o.lw || 1.5; ctx.lineCap = o.cap || 'round';
-      ctx.setLineDash(o.dash || []); ctx.lineDashOffset = o.dashOffset || 0; ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
-    },
-    poly(pts, o = {}) {                                      // pts: [[x, y], ...]; o: close, fill, stroke, lw
-      ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      if (o.close) ctx.closePath();
-      if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); }
-      if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); }
-    },
-    text(s, x, y, o = {}) {                                  // o: size (default 12), weight, color, align, base, mono
-      ctx.font = `${o.weight || 400} ${o.size || 12}px ${o.mono ? MONO : SANS}`;
-      ctx.fillStyle = o.color || P.ink; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.base || 'alphabetic';
-      ctx.fillText(s, x, y);
-    },
-    check(x, y, s, color) { g.poly([[x - s, y], [x - s * 0.3, y + s * 0.7], [x + s, y - s * 0.7]], { stroke: color, lw: 2.5 }); },
-    cross(x, y, s, color) { g.line(x - s, y - s, x + s, y + s, { color, lw: 2.5 }); g.line(x - s, y + s, x + s, y - s, { color, lw: 2.5 }); },
-    cursor(x, y) {                                           // a mouse pointer with its tip at (x, y)
-      g.poly([[x, y], [x, y + 17], [x + 4.5, y + 13], [x + 8, y + 20], [x + 11, y + 18.5], [x + 7.5, y + 12], [x + 13, y + 12]],
-             { close: true, fill: P.ink, stroke: P.paper, lw: 1.5 });
-    },
-    ring(x, y, p, color) {                                   // click ripple; p runs 0..1
-      if (p <= 0 || p >= 1) return;
-      ctx.globalAlpha = 1 - p; g.circle(x, y, 4 + p * 14, { stroke: color, lw: 2 }); ctx.globalAlpha = 1;
-    },
-    alpha(a, fn) { const prev = ctx.globalAlpha; ctx.globalAlpha = prev * clamp(a); fn(); ctx.globalAlpha = prev; },
-  };
-  return g;
-}
-
-/* A line with an arrowhead at (x2, y2). o as for g.line, plus head (size). */
-function arrow(g, x1, y1, x2, y2, o = {}) {
-  g.line(x1, y1, x2, y2, o);
-  const a = Math.atan2(y2 - y1, x2 - x1), s = o.head || 6;
-  g.poly([[x2 - s * Math.cos(a - 0.5), y2 - s * Math.sin(a - 0.5)], [x2, y2], [x2 - s * Math.cos(a + 0.5), y2 - s * Math.sin(a + 0.5)]], { stroke: o.color || P.ink, lw: o.lw || 1.5 });
-}
-
-/* The first p (0..1) of a polyline, with an arrowhead once it is complete. o: color, lw. */
-function trail(g, pts, p, o = {}) {
-  let total = 0; const lens = [];
-  for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); lens.push(l); total += l; }
-  let left = total * clamp(p); const out = [pts[0]];
-  for (let i = 1; i < pts.length && left > 0; i++) {
-    const f = Math.min(1, left / lens[i - 1]);
-    out.push([lerp(pts[i - 1][0], pts[i][0], f), lerp(pts[i - 1][1], pts[i][1], f)]); left -= lens[i - 1];
-  }
-  if (out.length > 1) g.poly(out, { stroke: o.color || P.ink, lw: o.lw || 2 });
-  if (p >= 1) { const a = pts[pts.length - 2], b = pts[pts.length - 1]; arrow(g, a[0], a[1], b[0], b[1], { color: o.color, lw: o.lw || 2 }); }
-}
-
-/* Position at time t along keys [[time, x, y], ...], eased between keys. */
-function along(keys, t) {
-  if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
-  for (let i = 1; i < keys.length; i++) {
-    if (t <= keys[i][0]) { const p = ease(seg(t, keys[i - 1][0], keys[i][0])); return [lerp(keys[i - 1][1], keys[i][1], p), lerp(keys[i - 1][2], keys[i][2], p)]; }
-  }
-  const k = keys[keys.length - 1]; return [k[1], k[2]];
-}
-
-/* Like along, at constant speed; a fourth number on a key makes that step a hop of that height. */
-function walk(keys, t) {
-  if (t <= keys[0][0]) return [keys[0][1], keys[0][2]];
-  for (let i = 1; i < keys.length; i++) if (t <= keys[i][0]) {
-    const a = keys[i - 1], b = keys[i], p = seg(t, a[0], b[0]);
-    return [lerp(a[1], b[1], p), lerp(a[2], b[2], p) - (b[3] ? Math.sin(Math.PI * p) * b[3] : 0)];
-  }
-  const k = keys[keys.length - 1]; return [k[1], k[2]];
-}
-
-/* A strip of frames with a playhead. o: from, n, cell (seconds per frame), y, label, labelColor,
-   and optionally mark: [start, end] with markFill, markStroke to shade the frames a technique adds. */
-function filmstrip(g, t, o) {
-  const w = 15, x0 = 24;
-  for (let i = 0; i < o.n; i++) {
-    const a = o.from + i * o.cell, cur = t >= a && t < a + o.cell;
-    const marked = o.mark && a >= o.mark[0] - 1e-6 && a < o.mark[1] - 1e-6;
-    g.rect(x0 + i * w, o.y, w - 3, 16, { fill: marked ? o.markFill : cur ? P.muted : null, stroke: marked ? o.markStroke : P.line, lw: 1.2, r: 2 });
-    if (cur && marked) g.rect(x0 + i * w + 3, o.y + 4, w - 9, 8, { fill: o.markStroke, r: 1 });
-  }
-  g.text(o.label, x0, o.y + 34, { size: 11, color: o.labelColor });
-}
+/* shapes */
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function rect(x, y, w, h, o = {}) { rr(x, y, w, h, o.r || 0); if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); } if (o.stroke) { ctx.lineWidth = o.lw || 1.5; ctx.strokeStyle = o.stroke; ctx.setLineDash(o.dash || []); ctx.stroke(); ctx.setLineDash([]); } }
+function circle(x, y, r, o = {}) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); } if (o.stroke) { ctx.lineWidth = o.lw || 1.5; ctx.strokeStyle = o.stroke; ctx.stroke(); } }
+function line(x1, y1, x2, y2, o = {}) { ctx.save(); ctx.globalAlpha *= o.alpha ?? 1; ctx.strokeStyle = o.color || C.ink; ctx.lineWidth = o.lw || 1.5; ctx.lineCap = 'round'; ctx.setLineDash(o.dash || []);
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+function poly(pts, o = {}) { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); if (o.close) ctx.closePath();
+  if (o.fill) { ctx.fillStyle = o.fill; ctx.fill(); } if (o.stroke) { ctx.strokeStyle = o.stroke; ctx.lineWidth = o.lw || 1.5; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); } }
+function alpha(a, fn) { if (a <= 0) return; ctx.save(); ctx.globalAlpha *= clamp(a); fn(); ctx.restore(); }
+/* a paper card with a soft shadow. o: fill, edge, lw, r, dash, alpha, tilt (degrees), shadow */
+function card(x, y, w, h, o = {}) { if ((o.alpha ?? 1) <= 0) return; ctx.save(); ctx.globalAlpha *= o.alpha ?? 1;
+  if (o.tilt) { ctx.translate(x + w / 2, y + h / 2); ctx.rotate(o.tilt * Math.PI / 180); ctx.translate(-x - w / 2, -y - h / 2); }
+  ctx.shadowColor = 'rgba(70,50,20,.14)'; ctx.shadowBlur = o.shadow ?? 14; ctx.shadowOffsetY = 4; rr(x, y, w, h, o.r ?? 8); ctx.fillStyle = o.fill || C.card; ctx.fill();
+  ctx.shadowColor = 'transparent'; ctx.lineWidth = o.lw || 1.3; ctx.strokeStyle = o.edge || C.rule; if (o.dash) ctx.setLineDash(o.dash); ctx.stroke(); ctx.restore(); }
+/* highlighter stroke over (x, y, w, h), drawn left to right as p goes 0 → 1 */
+function highlight(x, y, w, h, p = 1, color = C.hi, a = .7) { if (p <= 0) return; const ww = w * eio(clamp(p));
+  ctx.save(); ctx.globalAlpha *= a; ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(x - 3, y + h * .18); ctx.lineTo(x + ww, y + h * .06); ctx.lineTo(x + ww + 3, y + h * .94); ctx.lineTo(x - 2, y + h); ctx.closePath(); ctx.fill(); ctx.restore(); }
+/* a rubber stamp that lands as k goes 0 → 1 (from larger down to its size, never under it). o: size (20), color, tilt */
+function stamp(s, x, y, k = 1, o = {}) { if (k <= 0) return; const sz = o.size || 20, s1 = Math.max(1, lerp(1.5, 1, eback(clamp(k))));
+  ctx.save(); ctx.translate(x, y); ctx.rotate((o.tilt ?? -6) * Math.PI / 180); ctx.scale(s1, s1); ctx.globalAlpha *= clamp(k * 2) * .92;
+  const w = measure(s, { size: sz, weight: 700 }) + sz * 1.1; rr(-w / 2, -sz * .85, w, sz * 1.7, 5); ctx.lineWidth = Math.max(2, sz * .12); ctx.strokeStyle = o.color || C.stamp; ctx.stroke();
+  text(s, 0, 1, { size: sz, weight: 700, color: o.color || C.stamp, align: 'center' }); ctx.restore(); }
+/* a numbered disc (pops in as k goes 0 → 1) */
+function badge(n, x, y, k = 1, color = C.ink, r = 13) { if (k <= 0) return; const s = lerp(.6, 1, eback(clamp(k))); ctx.save(); ctx.globalAlpha *= clamp(k * 2); ctx.translate(x, y); ctx.scale(s, s);
+  circle(0, 0, r, { fill: color, stroke: C.card, lw: 2 }); text(String(n), 0, 1, { size: r * 1.05, font: 'mono', weight: 700, color: '#fff', align: 'center' }); ctx.restore(); }
+/* a pill with text; returns its width. o: k (appear), size, color, fill, align ('left' | 'center') */
+function chip(s, x, y, o = {}) { const k = o.k ?? 1; if (k <= 0) return 0; const sz = o.size || 14, w = measure(s, { size: sz, weight: 600 }) + 22, h = sz + 14, x0 = o.align === 'center' ? x - w / 2 : x;
+  ctx.save(); ctx.globalAlpha *= eo(clamp(k)); rr(x0, y - h / 2, w, h, h / 2); ctx.fillStyle = o.fill || mix(C.card, o.color || C.ink2, .1); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = o.color || C.ink2; ctx.stroke();
+  text(s, x0 + w / 2, y + 1, { size: sz, weight: 600, align: 'center' }); ctx.restore(); return w; }
+function check(x, y, s, color = C.teal, a = 1) { alpha(a, () => poly([[x - s, y], [x - s * .3, y + s * .7], [x + s, y - s * .6]], { stroke: color, lw: Math.max(2.5, s * .4) })); }
+function cross(x, y, s, color = C.stamp, a = 1) { alpha(a, () => { line(x - s, y - s, x + s, y + s, { color, lw: Math.max(2.5, s * .42) }); line(x + s, y - s, x - s, y + s, { color, lw: Math.max(2.5, s * .42) }); }); }
+/* arrows: straight (a → b) or curved through control point c, drawn up to p (0..1). o: lw, head, dash, alpha */
+function qbz(a, c, b, t) { const u = 1 - t; return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }; }
+function arrowHead(x, y, ang, size, color) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-size, -size * .55); ctx.lineTo(-size * .75, 0); ctx.lineTo(-size, size * .55); ctx.closePath(); ctx.fill(); ctx.restore(); }
+function curveArrow(a, c, b, p, color = C.ink, o = {}) { if (p <= 0) return; p = clamp(p); ctx.save(); ctx.globalAlpha *= o.alpha ?? 1; ctx.strokeStyle = color; ctx.lineWidth = o.lw || 2.4; ctx.lineCap = 'round'; if (o.dash) ctx.setLineDash(o.dash);
+  ctx.beginPath(); const N = 40; for (let i = 0; i <= N * p; i++) { const q = qbz(a, c, b, i / N); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); } const e = qbz(a, c, b, p); ctx.lineTo(e.x, e.y); ctx.stroke(); ctx.setLineDash([]);
+  const hs = o.head ?? 10; if (hs) { const e0 = qbz(a, c, b, Math.max(0, p - .02)); arrowHead(e.x, e.y, Math.atan2(e.y - e0.y, e.x - e0.x), hs, color); } ctx.restore(); }
+function arrow(a, b, p, color, o) { curveArrow(a, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, b, p, color, o); }
+/* the first p of a polyline [{x, y}, ...]; returns the tip. o: lw, dash, head */
+function trail(pts, p, color = C.ink, o = {}) { if (p <= 0) return pts[0]; const L = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); L.push(d); tot += d; }
+  let r = clamp(p) * tot; ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = o.lw || 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; if (o.dash) ctx.setLineDash(o.dash);
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); let tip = pts[0], ang = 0;
+  for (let i = 0; i < L.length; i++) { const t = L[i] ? clamp(r / L[i]) : 1; tip = { x: lerp(pts[i].x, pts[i + 1].x, t), y: lerp(pts[i].y, pts[i + 1].y, t) }; ang = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x); ctx.lineTo(tip.x, tip.y); r -= L[i]; if (r <= 0) break; }
+  ctx.stroke(); ctx.setLineDash([]); if (o.head) arrowHead(tip.x, tip.y, ang, o.head, color); ctx.restore(); return tip; }
+/* charts: plot a data series [[x, y], ...] through scale functions X, Y; reveal clips fn to the left p of a box */
+function plot(pts, X, Y, color = C.teal, lw = 2.5) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.stroke(); ctx.restore(); }
+function reveal(p, x, y, w, h, fn) { if (p <= 0) return; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w * eio(clamp(p)), h); ctx.clip(); fn(); ctx.restore(); }
+/* figures: a person, an AI agent, a clock, a mouse pointer, a click ripple */
+function person(x, y, s = 1, a = 1, color = C.slate) { alpha(a, () => { ctx.lineWidth = 3 * s; ctx.strokeStyle = color; ctx.fillStyle = C.card;
+  ctx.beginPath(); ctx.arc(x, y - 26 * s, 22 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - 40 * s, y + 40 * s); ctx.quadraticCurveTo(x - 38 * s, y + 2 * s, x, y + 2 * s); ctx.quadraticCurveTo(x + 38 * s, y + 2 * s, x + 40 * s, y + 40 * s); ctx.closePath(); ctx.fill(); ctx.stroke(); }); }
+function bot(x, y, s = 1, a = 1, color = C.teal) { alpha(a, () => { ctx.save(); ctx.translate(x, y); ctx.scale(s, s); rr(-34, -30, 68, 60, 16); ctx.fillStyle = C.card; ctx.fill(); ctx.lineWidth = 3.4; ctx.strokeStyle = color; ctx.stroke();
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(-12, -2, 5.5, 0, Math.PI * 2); ctx.arc(12, -2, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(0, -44); ctx.stroke(); ctx.beginPath(); ctx.arc(0, -48, 5.5, 0, Math.PI * 2); ctx.fillStyle = C.coral; ctx.fill(); ctx.restore(); }); }
+function clock(x, y, r, color = C.amber, a = 1, turn = 0) { alpha(a, () => { circle(x, y, r, { fill: C.card, stroke: color, lw: Math.max(1.6, r * .14) });
+  line(x, y, x, y - r * .62, { color, lw: Math.max(1.6, r * .14) }); line(x, y, x + Math.cos(turn - Math.PI / 2) * r * .78, y + Math.sin(turn - Math.PI / 2) * r * .78, { color, lw: Math.max(1.6, r * .14) }); }); }
+function cursor(x, y) { poly([[x, y], [x, y + 17], [x + 4.5, y + 13], [x + 8, y + 20], [x + 11, y + 18.5], [x + 7.5, y + 12], [x + 13, y + 12]], { close: true, fill: C.ink, stroke: C.card, lw: 1.5 }); }
+function ring(x, y, p, color = C.ink) { if (p <= 0 || p >= 1) return; alpha(1 - p, () => circle(x, y, 4 + p * 14, { stroke: color, lw: 2 })); }
+/* a strip of frames with a playhead. o: from, n, cell (seconds per frame), x, y, label, labelColor, mark: [start, end] */
+function filmstrip(t, o) { const w = 15, x0 = o.x ?? 20;
+  for (let i = 0; i < o.n; i++) { const a = o.from + i * o.cell, cur = t >= a && t < a + o.cell, marked = o.mark && a >= o.mark[0] - 1e-6 && a < o.mark[1] - 1e-6;
+    rect(x0 + i * w, o.y, w - 3, 16, { fill: marked ? mix(C.card, C.on, .25) : cur ? C.mute : null, stroke: marked ? C.on : C.rule, lw: 1.2, r: 2 });
+    if (cur && marked) rect(x0 + i * w + 3, o.y + 4, w - 9, 8, { fill: C.on, r: 1 }); }
+  text(o.label, x0, o.y + 34, { size: 13, color: o.labelColor || C.ink2 }); }
 </script>
 
 <script>
 /* ==================== EDIT FROM HERE ==================== */
 
-/* The words. Plain text only.
-   - sections[].entries[].id must match a key in SCENES and is what a note puts after the #.
-   - Optional: lede, source, thesis, footer, numbered, and per entry sub, box, check, next, leads.
-   - box is one labelled note. For a word the reader will say to an AI, it is a sentence they could
-     send as it stands, and check says what to look at to tell the AI did it right. For a term that
-     is there to make an article readable, box holds the article's evidence and there is no check.
-   - next is one sentence that leads on from this term. leads lists the ids of the entries it leads
-     to, e.g. leads: ['impact-frame']; the page shows them as links. Leave both out for a word that
-     stands on its own.
-   - alt says what the two lanes show, for readers who cannot see the animation. */
+/* The words. Plain text only (thesis: **…** becomes a highlighter mark).
+   PAGE: lang, title, kicker, lede, source, thesis, numbered, overview, sections, footer.
+   - source: {label, text, href}, or a list of them when there is more than one (a later one's label is
+     what stands before it; " · " if it has none).
+   - overview (optional): the id of one entry whose scene is the whole picture; it is shown first, and
+     its last frame should show every term lit at once.
+   - sections[]: title, note, tier (0 | 1 | 2 colours the section: 0 "先懂这些" basics, 1 the main line,
+     2 "读数字要小心" cautions; leave it out for a plain list), entries.
+   - entries[]: id (matches SCENES and is what a note puts after #), term, sub, gloss, and optionally
+       box {label, text} and check {label, text}: one labelled note each, as in the skill's Mode 5;
+       next and leads: the question this term raises and the ids it leads to;
+       caption and captionNote: one sentence over the sheet saying what it shows, and a small grey line
+         under it (e.g. "示意", "图 9 重画");
+       short: a 2–6 character name for the term in lists (falls back to sub);
+       where: the term's place, shown beside the sheet: an object naming parts of MAP to light, e.g.
+         { team: 1 }, or 'toolbox' to list the terms of its own section with this one marked;
+       number: one key number from the source, as a sentence; limit: one caution, as a sentence;
+       alt: what the figure shows, for readers who cannot see it;
+       plain: true for a term with nothing to animate (step 3 of the skill): it is listed and numbered
+         like the others, with its words and its number and limit notes, and has no scene and no sheet.
+         A note cannot embed it. */
 const PAGE = {
   lang: 'zh-CN',
-  title: '示例：一个词的动画图解',
-  lede: '每个词配一段循环动画。左边是没有它的样子，右边是有它的样子。',
+  kicker: '动画图解',
+  title: '示例：两个词的动画图解',
+  lede: '每个词一张纸面图。',
   source: { label: '来源：', text: '示例', href: '' },
   thesis: '',
-  numbered: false,
+  numbered: true,
+  overview: '',
   sections: [
-    { title: '游戏手感', note: '1 个词', entries: [
+    { title: '游戏手感', note: '2 个词', entries: [
       { id: 'hitstop', term: 'hitstop', sub: '顿帧',
         gloss: '攻击命中的瞬间，双方定住几帧，这一下就显得有分量。',
         box: { label: '可以这样对 AI 说', text: '命中时加 6 帧 hitstop，重击再长一些。' },
         check: { label: '怎么看出做对了', text: '逐帧看命中的瞬间：攻击方和目标都定住 6 帧，然后才弹开。' },
-        next: '',
+        caption: '同一次命中：左边一碰就弹开，右边先定住几帧再弹开', captionNote: '放慢了速度',
+        number: '6 帧，约 0.1 秒（60 帧每秒时）', limit: '定得太久，手感会变钝：重击才加长。',
         alt: '方块撞上目标：左边一碰就弹开，右边先定住几帧再弹开' },
+      { id: 'easing', term: 'easing', sub: '缓动',
+        gloss: '东西移动时不匀速：一开始快，快到了再慢下来，看起来像有重量。',
+        box: { label: '可以这样对 AI 说', text: '面板滑入用 ease-out 缓动，0.25 秒，不要匀速。' },
+        check: { label: '怎么看出做对了', text: '录屏逐帧看：前几帧走得远，越往后每帧走得越少，最后轻轻停住，没有突然刹住。' },
+        caption: '同样的时间走同样的距离：上面匀速，下面先快后慢', captionNote: '放慢了速度 · 示意',
+        number: '0.25 秒：这个例子里滑入用的时长', limit: '时间太长会显得拖：先调时长，再调曲线。',
+        alt: '两个方块用同样的时间走同样的距离：上面的匀速，留下的刻度间隔相等；下面的先快后慢，刻度越到终点越密' },
     ] },
   ],
   footer: '动画放慢了速度，画面里的帧数只用来说明先后关系。',
 };
 
-/* The animations, one per entry id.
-   Two-lane scene (the usual kind): { D, still, labels: [left, right], draw(g, t, on) }
-     D      loop length in seconds
-     still  the moment (seconds) that shows the point best; used for stills and reduced motion
-     labels the two lane titles: without the thing, with the thing
-     draw   called twice per frame, on = false for the left lane and true for the right.
-            Draw in a 348 x 280 box; keep clear of the top 32 units, where the lane title goes.
-            Both lanes show the same event on the same clock and differ only in what the term changes.
-   Wide scene (one picture, for an overview): { wide: true, H, D, still, draw(g, t) }, drawn in 720 x H.
+/* The shared picture (optional). One drawing that every main-line term lights a part of:
+     const MAP = { W: 1200, H: 500, draw(lit, o) { ... } };
+   draw paints the whole picture in W x H units; lit holds a 0..1 strength per part (the keys you
+   use in entries' where), o.small is true for the small copy beside a sheet (draw lines thicker and
+   leave out words there), o.t is the time. The overview scene can call MAP.draw too.
+   Leave it as null when the terms do not share a picture. */
+const MAP = null;
 
-   Inside draw: t is seconds since the loop began; draw the whole frame from t alone (no state kept
-   between frames). Use g.rect / circle / line / poly / text / check / cross / cursor / ring / alpha,
-   the helpers arrow, trail, along, walk, filmstrip, seg, between, ease, easeOut, lerp, clamp,
-   and the colours P.ink, P.muted, P.line, P.card, P.lane, P.paper, P.on, P.onSoft, P.bad, P.badSoft.
-   Text no smaller than size 9.5; nothing may overlap or leave the box at any moment. */
+/* The animations, one per entry id.
+   Sheet (the usual kind): { H, D, still, draw(t) }, drawn in 720 x H (H 420 if left out). A sheet is
+     shown from the highest to the lowest thing it ever draws: empty paper above or below is cut off,
+     so H only has to be tall enough.
+   Two lanes (without the thing / with it): { H, D, still, labels: [left, right], draw(t, on) }:
+     draw runs twice per frame, on = false for the left lane and true for the right, each in 348 x H
+     (H 300 if left out), below a 36-unit title band. Both lanes show the same event on the same clock
+     and differ only in what the term changes.
+   D is the loop length in seconds; still the moment that shows the point best (used for stills and
+   reduced motion, and shown until the reader reaches the sheet). Draw the whole frame from t alone:
+   the reader can drag the line under a sheet to any t.
+
+   HOW A SHEET SPENDS ITS TIME. The reader should watch the thing happen, not a diagram being unveiled.
+   1. The stage is there from t = 0. Whatever does not change (boxes, tracks, axes, names) is drawn at
+      every t. Do not fade it in piece by piece: the engine fades the whole sheet in.
+   2. Then the mechanism runs, for at least half of D, at a speed one can follow: something travels
+      (token, along, walk), fills or drains (a bar, a queue, a count), goes round (cyc), waits and then
+      fires, splits, collides or gets blocked. If one pass takes under two seconds, run it two or three times.
+   3. It ends with about 1.5 s of hold on the key frame: the result and the one label that names it.
+      still is a moment in that hold. After t = D the engine fades the sheet out and starts it again,
+      so do not clear the sheet yourself.
+   ap (appear) is for what the mechanism produces: a mark it leaves, a result, a label. A sheet in which
+   things only appear is a slide: find its mechanism, or leave the animation out. Each example below
+   keeps to this: hitstop is two lanes, easing a sheet with a chart.
+
+   Helpers are listed in ENGINE, part 1. Time: ramp, ap, cyc, ease curves eo / eio / eback. Moving: token and
+   spot (along a path, by progress), along and walk (through timed points), trail, arrow and curveArrow
+   (a line that draws itself), reveal. Drawing: text, para, card, highlight, stamp, badge, chip, check,
+   cross, plot, person, bot, clock, cursor, ring, filmstrip, alpha, rect, circle, line, poly; colours in C.
+   Text no smaller than size 13; nothing may overlap or leave the sheet at any moment. */
 const SCENES = {
-  hitstop: { D: 4.6, still: 1.12, labels: ['没有 hitstop', '有 hitstop'], draw(g, t, on) {
-    const hit = 1.0, stop = on ? 0.3 : 0, rel = hit + stop, base = 164;
+  hitstop: { H: 260, D: 4.6, still: 1.12, labels: ['没有 hitstop', '有 hitstop'], draw(t, on) {
+    const hit = 1.0, stop = on ? 0.3 : 0, rel = hit + stop, base = 160;
     const frozen = on && t >= hit && t < rel, shake = frozen ? Math.sin(t * 95) * 2.5 : 0;
-    g.line(16, base, 332, base, { color: P.line });
-    const ax = t < 0.5 ? 30 : t < hit ? lerp(30, 148, seg(t, 0.5, hit) ** 2) : t < rel ? 148 : lerp(148, 132, easeOut(seg(t, rel, rel + 0.3)));
-    g.rect(ax + shake, base - 44, 44, 44, { fill: P.ink, r: 4 });
-    const tx = t < rel ? 192 : 192 + 96 * easeOut(seg(t, rel, rel + 0.6)), sq = frozen ? 8 : 0;
-    g.rect(tx + shake, base - 44 - sq * 0.5, 44 - sq, 44 + sq * 0.5, { fill: on ? P.on : P.muted, r: 4 });
-    if (t >= hit && t < rel + 0.15) for (let i = 0; i < 5; i++) {
-      const a = -1.2 + i * 0.6; g.line(192 + Math.cos(a) * 10, base - 22 + Math.sin(a) * 10, 192 + Math.cos(a) * 24, base - 22 + Math.sin(a) * 24, { color: P.ink, lw: 2 });
-    }
-    filmstrip(g, t, { from: 0.5, n: 20, cell: 0.1, y: 206, mark: on ? [hit, rel] : null, markFill: P.onSoft, markStroke: P.on,
-                      label: on ? '命中后定住这几帧，再弹开' : '一碰就弹开，没有停顿', labelColor: on ? P.on : P.muted });
+    line(16, base, 332, base, { color: C.rule });
+    const ax = t < 0.5 ? 30 : t < hit ? lerp(30, 148, ramp(t, 0.5, hit) ** 2) : t < rel ? 148 : lerp(148, 132, eo(ramp(t, rel, rel + 0.3)));
+    rect(ax + shake, base - 44, 44, 44, { fill: C.ink, r: 4 });
+    const tx = t < rel ? 192 : 192 + 96 * eo(ramp(t, rel, rel + 0.6)), sq = frozen ? 8 : 0;
+    rect(tx + shake, base - 44 - sq * 0.5, 44 - sq, 44 + sq * 0.5, { fill: on ? C.on : C.mute, r: 4 });
+    if (t >= hit && t < rel + 0.15) for (let i = 0; i < 5; i++) { const a = -1.2 + i * 0.6; line(192 + Math.cos(a) * 10, base - 22 + Math.sin(a) * 10, 192 + Math.cos(a) * 24, base - 22 + Math.sin(a) * 24, { lw: 2 }); }
+    filmstrip(t, { from: 0.5, n: 20, cell: 0.1, y: 190, mark: on ? [hit, rel] : null, label: on ? '命中后定住这几帧，再弹开' : '一碰就弹开，没有停顿', labelColor: on ? C.on : C.ink2 });
+  } },
+  /* A sheet with a chart. The stage (names, tracks, axes, both curves) is there from t = 0; the mechanism
+     runs twice (the blocks cross, a dot follows each curve, a tick is left at every eighth of the time);
+     the last second holds the key frame: the ticks, and the two labels that read them. */
+  easing: { H: 268, D: 7.4, still: 6.6, draw(t) {
+    const PASS = 3.2, pass = Math.min(1, Math.floor(t / PASS)), tt = t - pass * PASS, p = ramp(tt, .5, 2.3);
+    const a = pass ? ap(tt, 0, .3) : 1 - ramp(tt, 2.8, 3.1);                 // the blocks go back to the start between the passes
+    const x0 = 28, x1 = 380, cx = 470, cy = 226, cw = 220, ch = 164, X = (v) => cx + v * cw, Y = (v) => cy - v * ch;
+    const rows = [['匀速', C.slate, (v) => v, 70, '每一份时间走得一样远'], ['缓动 ease-out', C.teal, eo, 194, '一开始走得远，越到终点走得越少']];
+    line(cx, cy, cx + cw, cy, { color: C.mute }); line(cx, cy, cx, cy - ch, { color: C.mute });
+    text('时间', cx + cw, cy + 18, { size: 13, color: C.mute, align: 'right' }); text('位置', cx, cy - ch - 14, { size: 13, color: C.mute });
+    line(X(p), cy, X(p), cy - ch, { color: C.rule, dash: [3, 4] });                // the same moment for both
+    rows.forEach(([name, color, f, y, says]) => {
+      text(name, x0, y - 34, { size: 14, weight: 700, color });
+      line(x0, y + 22, x1 + 40, y + 22, { color: C.rule });
+      for (let k = 1; k <= 8; k++) if (pass || p >= k / 8) { const x = lerp(x0, x1, f(k / 8)) + 20; line(x, y + 27, x, y + 35, { color, lw: 2 }); }
+      alpha(a, () => rect(lerp(x0, x1, f(p)), y - 18, 40, 40, { fill: color, r: 4 }));
+      plot(Array.from({ length: 41 }, (_, i) => [i / 40, f(i / 40)]), X, Y, mix(C.paper, color, .45), 2);
+      alpha(a, () => circle(X(p), Y(f(p)), 6, { fill: color, stroke: C.card, lw: 2 }));
+      text(says, x0, y + 50, { size: 13, color, alpha: pass ? 1 : ap(tt, 2.4) });
+    });
   } },
 };
 
@@ -277,149 +434,395 @@ const SCENES = {
   'use strict';
   const root = document.documentElement, app = document.getElementById('app');
   const tokens = location.hash.replace(/^#/, '').split('&').filter(Boolean);
-  const only = tokens.find((s) => !s.includes('=')) || '';            // #scene-id: show that one figure
+  const only = tokens.find((s) => !s.includes('=')) || '';            // #entry-id: show that one plate
   const param = (k) => { const hit = tokens.find((s) => s.startsWith(k + '=')); return hit ? hit.slice(k.length + 1) : ''; };
   if (param('theme') === 'dark' || param('theme') === 'light') root.dataset.theme = param('theme');
+  root.classList.toggle('on-dark', root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches);
   if (PAGE.lang) root.lang = PAGE.lang;
   if (PAGE.title) document.title = PAGE.title;
+  const LAYER = { 0: '第 0 层', 1: '第 1 层', 2: '第 2 层' };
+  const zh = !/^en/i.test(PAGE.lang || '');
+  const T = !zh
+    ? { play: 'Play', pause: 'Pause', playAll: 'Play animations', pauseAll: 'Pause animations', bar: 'Animation progress', where: 'Where', number: 'Number', limit: 'Caution', at: (v, D) => `${v} of ${D} seconds` }
+    : { play: '播放', pause: '暂停', playAll: '播放动画', pauseAll: '暂停动画', bar: '动画进度', where: '位置', number: '数字', limit: '注意', at: (v, D) => `${v} 秒，共 ${D} 秒` };
+  T.side = zh ? { left: '左', right: '右', top: '上', bottom: '下' } : { left: ' left', right: ' right', top: ' top', bottom: ' bottom' };
+  Object.assign(T, zh ? { sep: '、', more: (n) => ` 等 ${n} 处`, when: (f) => `（约 ${f.t} 秒处，#${f.id}&at=${f.at}）`,
+    missing: (id) => `没有找到这段动画：${id}`, plain: (id) => `${id} 这个词只有文字，没有动画。有动画的是：`, absent: (id) => `这个文件里没有 ${id}。可用的有：`,
+    checked: (a, b) => (a + b ? `检查：${a} 类要改，${b} 类要看一眼` : '检查：没有发现问题'), legend: '红框是要改的，黄框是要看一眼的；框画在问题第一次出现的位置，那一刻画面上不一定就是这一帧。',
+    kind: { error: (ex) => `画不出来：${ex}`, out: (ex) => `文字超出纸面：${ex}`, edge: (ex) => `有图形超出纸面的这一边：${ex}`, overlap: (ex) => `文字互相重叠：${ex}`,
+      small: (ex, gp) => `字小于 13，共 ${gp.length} 处，最小 ${Math.min(...gp.map((x) => x.v))}：${ex}`, over: (ex) => `要看一眼：文字压在线条或边框上：${ex}`, fade: (ex, gp) => `要看一眼：画面的变化里只有 ${gp[0].v}% 是东西在移动或一点点长出来，其余都是整块出现（技能第 3 步）` } }
+    : { sep: ', ', more: (n) => ` and others, ${n} in all`, when: (f) => ` (at about ${f.t} s, #${f.id}&at=${f.at})`,
+      missing: (id) => `No animation found for: ${id}`, plain: (id) => `${id} is a term in words only, with no animation. Animated: `, absent: (id) => `This file has no ${id}. It has: `,
+      checked: (a, b) => (a + b ? `Check: ${a} to fix, ${b} to look at` : 'Check: nothing found'), legend: 'Red boxes are to fix, amber ones to look at; a box is drawn where the problem first appears, which may not be the frame shown.',
+      kind: { error: (ex) => `cannot be drawn: ${ex}`, out: (ex) => `text leaves the sheet: ${ex}`, edge: (ex) => `a shape leaves the sheet on this side: ${ex}`, overlap: (ex) => `texts overlap: ${ex}`,
+        small: (ex, gp) => `text under size 13, ${gp.length} in all, smallest ${Math.min(...gp.map((x) => x.v))}: ${ex}`, over: (ex) => `look: text on a line or an edge: ${ex}`, fade: (ex, gp) => `look: only ${gp[0].v}% of what changes is something moving or growing, the rest appears whole (step 3 of the skill)` } });
 
-  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  const sections = PAGE.sections || [], entries = sections.flatMap((s) => s.entries || []);
+  // paper grain, made here (nothing is fetched)
+  (() => { const g = document.createElement('canvas'); g.width = g.height = 160; const x = g.getContext('2d'), im = x.createImageData(160, 160);
+    for (let i = 0; i < im.data.length; i += 4) { const v = 60 + Math.random() * 60; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = Math.random() * 22; }
+    x.putImageData(im, 0, 0); root.style.setProperty('--grain', `url(${g.toDataURL()})`); })();
 
-  function figure(entry) {
-    const scene = SCENES[entry.id], fig = el('figure', 'fig' + (scene && scene.wide ? ' wide' : ''));
-    if (!scene) { fig.append(el('p', 'missing', `没有找到这段动画：${entry.id}`)); return fig; }
-    const canvas = el('canvas'); canvas.dataset.scene = entry.id;
-    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', entry.alt || entry.term || entry.id);
-    fig.append(canvas); return fig;
+  const el = (tag, cls, txt) => { const n = document.createElement(tag); if (cls) n.className = cls; if (txt != null) n.textContent = txt; return n; };
+  const sections = PAGE.sections || [];
+  const entries = [];
+  let count = 0;
+  sections.forEach((s) => (s.entries || []).forEach((e) => { e._sec = s; if (PAGE.numbered && e.id !== PAGE.overview) e._n = ++count; entries.push(e); }));
+  const tierColor = (e) => (e._sec && e._sec.tier != null ? TIER[e._sec.tier] : C.ink);
+
+  // one plate: header (embed only), caption, sheet, and the side notes
+  function plate(e) {
+    const scene = e.plain ? null : SCENES[e.id], fig = el('figure', 'plate'); fig.dataset.entry = e.id;
+    if (!scene && !e.plain) { fig.append(el('p', 'missing', T.missing(e.id))); return fig; }
+    const body = el('div', 'plate-body'), stage = el('div', 'stage'), ctl = el('div', 'ctl');
+    if (scene) {
+      if (e.caption) { const cap = el('p', 'cap', e.caption); if (e.captionNote) cap.append(el('span', '', e.captionNote)); stage.append(cap); }
+      const cv = el('canvas', 'sheet'); cv.dataset.scene = e.id; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', e.alt || e.caption || e.term || e.id);
+      const pp = el('button'), bar = el('div', 'bar'); pp.type = 'button';
+      bar.tabIndex = 0; bar.setAttribute('role', 'slider'); bar.setAttribute('aria-label', T.bar); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', String(scene.D));
+      bar.append(el('i'), el('b')); ctl.append(pp, bar);
+      stage.append(cv, ctl); body.append(stage);
+    }
+    const side = el('aside', 'side'), kinds = []; let sideItems = 0;
+    if (e.where && (e.where === 'toolbox' || MAP)) {
+      const w = el('div', 'card where'), lab = el('div', 'lab');
+      const mates = e._sec ? e._sec.entries.filter((o) => o.id !== PAGE.overview) : [];
+      lab.append(el('span', '', e.where === 'toolbox' ? `${e._sec && e._sec.title ? e._sec.title : '这一组'}：${mates.length} 个词` : '在全图里的位置'));
+      if (e._sec && e._sec.tier != null) { const b = el('b', '', LAYER[e._sec.tier]); b.style.color = tierColor(e); lab.append(b); }
+      w.append(lab);
+      if (e.where === 'toolbox') {
+        const chips = el('div', 'chips');
+        mates.forEach((o) => { const c = el('span', o === e ? 'on' : ''), i = el('i', '', String(o._n || '·')); if (o === e) { i.style.background = tierColor(e); c.style.borderColor = tierColor(e); }
+          c.append(i, o.short || o.sub || o.term || o.id); chips.append(c); });
+        w.append(chips);
+      } else { const m = el('canvas', 'mini'); m.dataset.mini = e.id; w.append(m); }
+      side.append(w); sideItems++; kinds.push(T.where);
+    }
+    if (e.number) { const n = el('div', 'card number'), lab = el('div', 'lab'); const s = el('span', '', '一个数字'); s.style.color = tierColor(e); lab.append(s); n.append(lab, el('p', '', e.number)); side.append(n); sideItems++; kinds.push(T.number); }
+    if (e.limit) { const l = el('div', 'limit'), lab = el('div', 'lab'); lab.append(el('b', '', '但要注意')); l.append(lab, el('p', '', e.limit)); side.append(l); sideItems++; kinds.push(T.limit); }
+    if (!scene && !sideItems) return null;                            // a plain term with no notes: its words above are all there is
+    if (sideItems) { body.append(side); fig.classList.add(scene ? 'has-side' : 'plain'); }
+    if (sideItems && only && scene) {                                          // inside a note the notes are folded: the note's text already says them
+      const more = el('button', 'more', kinds.join(' · ')); more.type = 'button'; side.id = 'notes'; more.setAttribute('aria-controls', 'notes');
+      const fold = (v) => { side.hidden = v; fig.classList.toggle('has-side', !v); more.setAttribute('aria-expanded', String(!v)); };
+      more.addEventListener('click', () => { fold(!side.hidden); refresh(); }); fold(true); ctl.append(more);
+    }
+    fig.append(body); return fig;
   }
 
   let button = null;
   if (only) {
     root.classList.add('embed');
-    const entry = entries.find((e) => e.id === only) || (SCENES[only] ? { id: only } : null);
-    app.append(entry ? figure(entry) : el('p', 'missing', `这个文件里没有 ${only}。可用的有：${entries.map((e) => e.id).join('、')}`));
+    const e = entries.find((x) => x.id === only);
+    app.append(e && !e.plain ? plate(e) : el('p', 'missing', (e ? T.plain(only) : T.absent(only)) + entries.filter((x) => !x.plain).map((x) => x.id).join(T.sep)));
   } else {
-    const top = el('header', 'top'), text = el('div', 'top-text');
-    text.append(el('h1', '', PAGE.title || ''));
-    if (PAGE.lede) text.append(el('p', 'lede', PAGE.lede));
-    if (PAGE.source && (PAGE.source.text || PAGE.source.href)) {
-      const p = el('p', 'source', PAGE.source.label || '');
-      if (/^https?:\/\//.test(PAGE.source.href || '')) { const a = el('a', '', PAGE.source.text || PAGE.source.href); a.href = PAGE.source.href; p.append(a); }
-      else p.append(PAGE.source.text || '');
-      text.append(p);
+    const top = el('header', 'top'), txt = el('div', 'top-text');
+    if (PAGE.kicker) txt.append(el('p', 'kicker', PAGE.kicker));
+    txt.append(el('h1', '', PAGE.title || ''));
+    if (PAGE.lede) txt.append(el('p', 'lede', PAGE.lede));
+    const srcs = [].concat(PAGE.source || []).filter((x) => x && (x.text || x.href));   // one source, or a list of them
+    if (srcs.length) {
+      const p = el('p', 'source', srcs[0].label || '');
+      srcs.forEach((x, i) => { if (i) p.append(x.label || ' · ');
+        if (/^https?:\/\//.test(x.href || '')) { const a = el('a', '', x.text || x.href); a.href = x.href; p.append(a); } else p.append(x.text || ''); });
+      txt.append(p);
     }
-    button = el('button'); button.id = 'toggle'; button.type = 'button';
-    top.append(text, button); app.append(top);
-    if (PAGE.thesis) app.append(el('p', 'thesis', PAGE.thesis));
-    const main = el('main', 'groups'); let n = 0;
+    button = el('button'); button.id = 'toggle'; button.type = 'button'; top.append(txt, button); app.append(top);
+    if (PAGE.thesis) { const th = el('p', 'thesis'); PAGE.thesis.split('**').forEach((part, i) => th.append(i % 2 ? el('b', '', part) : part)); app.append(th); }
     sections.forEach((s) => {
-      const group = el('section', 'group');
-      if (s.title) { const h2 = el('h2', '', s.title + ' '); if (s.note) h2.append(el('span', '', s.note)); group.append(h2); }
+      const g = el('section', 'group'), h2 = el('h2');
+      if (s.tier != null) { const tg = el('span', 'tag', LAYER[s.tier]); tg.style.background = TIER[s.tier]; h2.append(tg); }
+      else if (s.tag) h2.append(el('span', 'tag t-1', s.tag));
+      h2.append(s.title || ''); if (s.note) h2.append(el('span', 'note', s.note)); g.append(h2);
       (s.entries || []).forEach((e) => {
-        const scene = SCENES[e.id], article = el('article', 'entry' + (scene && scene.wide ? ' wide' : '')); article.id = e.id;
-        const words = el('div', 'entry-text'), h3 = el('h3');
-        if (PAGE.numbered) h3.append(el('span', 'num', String(++n)));
-        h3.append(e.term || e.id); if (e.sub) h3.append(' ', el('span', 'sub', e.sub));
-        words.append(h3);
-        if (e.gloss) words.append(el('p', 'gloss', e.gloss));
-        if (e.box && e.box.text) { const p = el('p', 'box'); if (e.box.label) p.append(el('span', '', e.box.label)); p.append(e.box.text); words.append(p); }
-        if (e.check && e.check.text) { const p = el('p', 'box'); if (e.check.label) p.append(el('span', '', e.check.label)); p.append(e.check.text); words.append(p); }
-        if (e.next) words.append(el('p', 'next', e.next));
-        const leads = (e.leads || []).map((id) => entries.find((o) => o.id === id)).filter((o) => o && o.id !== e.id);
-        if (leads.length) {
-          const p = el('p', 'leads');
-          leads.forEach((o) => {                              // a button, not #id: a fragment here means "show only this figure"
-            const b = el('button', '', '→ ' + (o.term || o.id)); b.type = 'button';
-            b.addEventListener('click', () => { const target = document.getElementById(o.id); if (target) target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); });
-            p.append(b);
-          });
-          words.append(p);
-        }
-        article.append(words, figure(e)); group.append(article);
+        const art = el('article', 'entry'); art.id = e.id; const h3 = el('h3');
+        if (e._n) { const n = el('span', 'num', String(e._n)); n.style.background = tierColor(e); h3.append(n); }
+        h3.append(e.term || e.id); if (e.sub) h3.append(' ', el('span', 'sub', e.sub)); art.append(h3);
+        const cols = el('div', 'cols'), left = el('div'), boxes = el('div', 'boxes');
+        if (e.gloss) left.append(el('p', 'gloss', e.gloss));
+        if (e.next) left.append(el('p', 'next', e.next));
+        const leads = (e.leads || []).map((id) => entries.find((o) => o.id === id)).filter((o) => o && o !== e);
+        if (leads.length) { const p = el('p', 'leads');
+          leads.forEach((o) => { const b = el('button', '', '→ ' + (o.term || o.id) + (o.sub ? ' ' + o.sub : '')); b.type = 'button';   // a button, not #id: a fragment means "show only this plate"
+            b.addEventListener('click', () => { const tgt = document.getElementById(o.id); if (tgt) tgt.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); });
+            p.append(b); });
+          left.append(p); }
+        [e.box, e.check].forEach((bx) => { if (bx && bx.text) { const p = el('p', 'box'); if (bx.label) p.append(el('span', '', bx.label)); p.append(bx.text); boxes.append(p); } });
+        cols.append(left); if (boxes.childNodes.length) cols.append(boxes); const pl = plate(e); art.append(cols); if (pl) art.append(pl); g.append(art);
       });
-      main.append(group);
+      app.append(g);
     });
-    app.append(main);
     if (PAGE.footer) app.append(el('footer', '', PAGE.footer));
   }
 
-  function readPalette() {
-    const cs = getComputedStyle(root), v = (n) => cs.getPropertyValue(n).trim();
-    Object.assign(P, { paper: v('--paper'), lane: v('--lane'), card: v('--card'), ink: v('--ink'), muted: v('--muted'),
-                       line: v('--line'), on: v('--pine'), onSoft: v('--pine-soft'), bad: v('--rust'), badSoft: v('--rust-soft') });
+  /* Every sheet keeps its own time. Until the reader reaches it, it shows its key frame; then it plays
+     from the start, and after the last frame the engine fades it out before the loop begins again. */
+  const IN = .35, OUT = .55, LEAD = .25;                              // seconds: fade in, fade out after the last frame, fade before a start
+  const ICON = { play: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1v10l8.5-5z"/></svg>', pause: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zM7 1h3v10H7z"/></svg>' };
+  const hasIO = 'IntersectionObserver' in window;
+  const frozen = param('at') === '' ? null : clamp(parseFloat(param('at')) / 100 || 0);   // #at=50: every sheet frozen half-way through its loop
+  const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches && param('still') !== '1' && frozen === null && param('check') !== '1';
+  const items = [...document.querySelectorAll('canvas[data-scene], canvas[data-mini]')].map((cv) => {
+    const id = cv.dataset.scene || cv.dataset.mini, mini = !!cv.dataset.mini, scene = SCENES[id], ctl = mini ? null : cv.parentElement.querySelector('.ctl');
+    return { cv, id, mini, scene, entry: entries.find((e) => e.id === id), ctx: cv.getContext('2d'), failed: false, scale: 1, stacked: false, dirty: true,
+      t: !scene ? 0 : motion ? 0 : frozen !== null ? frozen * scene.D : scene.still || 0, life: 0, paused: !motion, started: !motion || !hasIO, seen: !hasIO, near: !hasIO, known: !hasIO, lead: 0, from: 0, a: 1,
+      btn: ctl && ctl.querySelector('button'), bar: ctl && ctl.querySelector('.bar'), fill: ctl && ctl.querySelector('.bar i'), knob: ctl && ctl.querySelector('.bar b') };
+  });
+  const sheets = items.filter((it) => !it.mini);
+  items.forEach((it) => { if (it.mini) { it.host = sheets.find((s) => s.id === it.id); if (!it.host) it.known = true; } });   // beside a plain term there is no sheet to wait for
+
+  /* ---- a scene drawn off screen: used to trim the empty space above and under a sheet, and by #check=1 ---- */
+  const PAD = 40, PAPER = [243, 238, 228], sides = (sc) => (sc.labels ? [false, true] : [undefined]);
+  function probe(sc, k) {
+    const W = sc.labels ? LW : SW, H = sc.H || (sc.labels ? 300 : 420), cv = document.createElement('canvas');
+    cv.width = Math.ceil((W + PAD * 2) * k); cv.height = Math.ceil((H + PAD * 2) * k);
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    return { W, H, k, g, cv, draw(t, on, keep) { const was = ctx; ctx = g; g.setTransform(1, 0, 0, 1, 0, 0); if (!keep) g.clearRect(0, 0, cv.width, cv.height);
+      g.save(); g.setTransform(k, 0, 0, k, PAD * k, PAD * k); try { sc.draw(t, on); } finally { g.restore(); ctx = was; } } };
+  }
+  // the highest and the lowest thing a scene ever draws: the sheet shows that band (it.y0, it.h) and no empty paper around it
+  function fit(it) {
+    const sc = it.scene, p = probe(sc, .5), n = 12;
+    try { for (let i = 0; i <= n + 1; i++) for (const on of sides(sc)) p.draw(i > n ? sc.still || 0 : (sc.D * i) / n, on, true); } catch (err) { return; }
+    const w = p.cv.width, d = p.g.getImageData(0, 0, w, p.cv.height).data, inked = (y) => { for (let o = y * w * 4 + 3, e = o + w * 4; o < e; o += 4) if (d[o] > 6) return true; return false; };
+    let y = p.cv.height, top = 0;
+    while (--y >= 0 && !inked(y));
+    while (top < y && !inked(top)) top++;
+    const bottom = (y + 1) / p.k - PAD, first = top / p.k - PAD;
+    if (bottom <= 80) return;
+    const y0 = first > 34 ? Math.floor(first - 10) : 0, y1 = p.H - bottom > 24 ? Math.ceil(bottom + 10) : p.H;
+    if (y0 || y1 < p.H) { it.y0 = y0; it.h = y1 - y0; }
   }
 
-  const items = [...document.querySelectorAll('canvas[data-scene]')].map((canvas) => ({
-    canvas, scene: SCENES[canvas.dataset.scene], ctx: canvas.getContext('2d'), visible: true, stacked: false, scale: 1, failed: false,
-  }));
+  /* #check=1: draw every scene at many moments and list what needs fixing. Kinds: error (it cannot be drawn),
+     out (text leaves the sheet), edge (a shape does), overlap (two texts), small (text under size 13); and two
+     to look at: over (text on a line or an edge), fade (shapes only appear whole: nothing moves, grows, fills or drains).
+     A sheet is checked as it is shown: what fit() trims away above or below counts as outside it. */
+  const LOOK = { over: 1, fade: 1 }, checking = param('check') === '1';
+  function check(list) {
+    const found = [];
+    for (const it of list) {
+      const sc = it.scene, N = 60, times = Array.from({ length: N + 1 }, (_, i) => (sc.D * i) / N).concat(sc.still || 0), seen = new Map();
+      const add = (kind, key, t, lane, box, v) => { const f = seen.get(kind + key);
+        if (f) { f.n++; if (v < f.v) f.v = v; } else { const nf = { id: it.id, kind, key, t: +t.toFixed(2), at: Math.round((t / sc.D) * 100), lane, box, v, n: 1 }; seen.set(kind + key, nf); found.push(nf); } };
+      let p; try { p = probe(sc, 1); } catch (err) { continue; }
+      const g = p.g, cw = p.cv.width, ch = p.cv.height, W = p.W, H = p.H, cols = Math.ceil(W / 2), rows = Math.ceil(H / 2), cells = cols * rows;
+      const Y0 = it.y0 || 0, Y1 = it.h ? Y0 + it.h : H;                // the band the sheet shows (see fit)
+      const fill = g.fillText; let boxes = [], t = 0;
+      const rgb = (c) => { const m = /^#(..)(..)(..)$/.exec(c); return m ? m.slice(1).map((h) => parseInt(h, 16)) : (String(c).match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number); };
+      g.fillText = function (s, x, y, ...rest) {                       // every text a scene draws passes here: where it lands, and how big it is
+        const a = g.globalAlpha, m = g.measureText(s), tr = g.getTransform(), px = parseFloat((/([\d.]+)px/.exec(g.font) || [0, 10])[1]);
+        if (a >= .05 && String(s).trim()) {
+          const xs = [], ys = [];
+          for (const [u, v] of [[x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent], [x + m.actualBoundingBoxRight, y - m.actualBoundingBoxAscent], [x - m.actualBoundingBoxLeft, y + m.actualBoundingBoxDescent], [x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent]]) { xs.push(tr.a * u + tr.c * v + tr.e - PAD); ys.push(tr.b * u + tr.d * v + tr.f - PAD); }
+          const b = { s: String(s), a, ink: rgb(g.fillStyle), size: px * Math.hypot(tr.c, tr.d), rot: Math.abs(tr.b) > .02, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+          boxes.push(b);
+        }
+        return fill.call(g, s, x, y, ...rest);
+      };
+      sides(sc).forEach((on, lane) => {
+        const lum = new Uint8Array(times.length * cells);
+        try {
+          times.forEach((tm, ti) => {
+            t = tm; boxes = []; p.draw(t, on);
+            for (const b of boxes) {
+              if (b.a >= .5 && b.size < 12.9 && !/^[\d①-⑳]{1,2}$/.test(b.s)) add('small', b.s, t, lane, b, +b.size.toFixed(1));
+              const side = [b.x0 < -1.5 && 'left', b.x1 > W + 1.5 && 'right', b.y0 < Y0 - 1.5 && 'top', b.y1 > Y1 + 1.5 && 'bottom'].filter(Boolean);
+              if (b.a >= .3 && side.length) add('out', b.s, t, lane, b, side.map((x) => T.side[x]).join(''));
+            }
+            const vis = boxes.filter((b) => b.a >= .5 && !b.rot);
+            for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) { const a = vis[i], b = vis[j];
+              const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+              if (w > 2 && h > 2 && w * h > .15 * Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0)) && !(a.s === b.s && Math.abs(a.x0 - b.x0) < 2 && Math.abs(a.y0 - b.y0) < 2))
+                add('overlap', [a.s, b.s].sort().join(' × '), t, lane, { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }); }
+            const d = g.getImageData(0, 0, cw, ch).data, al = (x, y) => d[(y * cw + x) * 4 + 3], edge = { left: 0, right: 0, top: 0, bottom: 0 };
+            for (let y = 0; y < ch; y += 2) for (let x = 0; x < cw; x += 2) {
+              const inX = x >= PAD - 2 && x < PAD + W + 2, inY = y >= PAD + Y0 - 2 && y < PAD + Y1 + 2;
+              if (inX && inY) { if (x >= PAD && y >= PAD && x < PAD + W && y < PAD + H) { const o = (y * cw + x) * 4, k = d[o + 3] / 255;
+                lum[ti * cells + ((y - PAD) >> 1) * cols + ((x - PAD) >> 1)] = ((d[o] * 2 + d[o + 1] * 3 + d[o + 2]) / 6) * k + ((PAPER[0] * 2 + PAPER[1] * 3 + PAPER[2]) / 6) * (1 - k); } }
+              else if (al(x, y) > 60) edge[!inX ? (x < PAD ? 'left' : 'right') : y < PAD ? 'top' : 'bottom']++;
+            }
+            // text on a line or an edge: inside its box there should be two colours only, the text's and one behind it
+            if (ti % 12 === 0 || ti === times.length - 1) vis.forEach((b, bi) => {
+              if (b.a < .6 || vis.slice(0, bi).some((o) => o.s === b.s && Math.abs(o.x0 - b.x0) < 2 && Math.abs(o.y0 - b.y0) < 2)) return;
+              const x0 = Math.max(0, Math.round(b.x0 + PAD) + 1), y0 = Math.max(0, Math.round(b.y0 + PAD) + 1), x1 = Math.min(cw, Math.round(b.x1 + PAD) - 1), y1 = Math.min(ch, Math.round(b.y1 + PAD) - 1);
+              if (x1 - x0 < 4 || y1 - y0 < 4) return;
+              const px = [], around = [], dist = (c, q) => Math.hypot(c[0] - q[0], c[1] - q[1], c[2] - q[2]), R = 3;
+              const commonest = (list) => { const hist = new Map(); list.forEach((c) => { const key = (c[0] >> 4) * 256 + (c[1] >> 4) * 16 + (c[2] >> 4); hist.set(key, (hist.get(key) || []).concat([c])); });
+                const top = [...hist.values()].sort((m, n) => n.length - m.length)[0]; return top && { n: top.length, c: [0, 1, 2].map((i) => top.reduce((sum, c) => sum + c[i], 0) / top.length) }; };
+              const off = (c, bg) => { const ab = b.ink.map((v, i) => v - bg[i]), len = ab.reduce((sum, v) => sum + v * v, 0) || 1, u = clamp(c.reduce((sum, v, i) => sum + (v - bg[i]) * ab[i], 0) / len);
+                return [dist(c, bg.map((v, i) => v + ab[i] * u)), u]; };          // how far a colour is from the line ground → text, and where along it
+              for (let y = Math.max(0, y0 - R); y < Math.min(ch, y1 + R); y++) for (let x = Math.max(0, x0 - R); x < Math.min(cw, x1 + R); x++) {
+                const o = (y * cw + x) * 4, k = d[o + 3] / 255, c = [0, 1, 2].map((i) => d[o + i] * k + PAPER[i] * (1 - k));
+                (x >= x0 && x < x1 && y >= y0 && y < y1 ? px : around).push(c); }
+              /* The ground is the commonest colour that is not the text's, counted inside the box and in a band around it:
+                 a small glyph leaves too little clean ground inside to tell. Text drawn half transparent is not its ink
+                 colour either: what lies on the line from the band's colour to the ink is taken as text. */
+              const ring = commonest(around);
+              const back = commonest(around.concat(px.filter((c) => { if (dist(c, b.ink) <= 60) return false; if (!ring) return true; const [far, u] = off(c, ring.c); return !(far <= 34 && u > .35); })));
+              if (!back || back.n < px.length * .12) return;                           // too dense to tell the ground from the text
+              const odd = px.filter((c) => off(c, back.c)[0] > 34).length;
+              if (odd >= 4 && odd / px.length > .02) add('over', b.s, t, lane, b);   // clean text measures 0: any third colour is something crossing it
+            });
+            // a shape past an edge; where a text already crosses that edge, the text is what gets reported
+            const textOut = { left: boxes.some((b) => b.x0 < -1.5), right: boxes.some((b) => b.x1 > W + 1.5), top: boxes.some((b) => b.y0 < Y0 - 1.5), bottom: boxes.some((b) => b.y1 > Y1 + 1.5) };
+            Object.entries(edge).forEach(([k, n]) => { if (n >= 4 && !textOut[k]) add('edge', T.side[k].trim(), t, lane); });
+          });
+        } catch (err) { add('error', String(err && err.message || err), t, lane); return; }
+        // how the picture changes: a cell that passes through in-between values fades; one that takes a third value was crossed by something
+        if (it.id !== PAGE.overview) { let fade = 0, move = 0, flip = 0, grow = 0; const last = times.length - 1, when = new Int16Array(cells).fill(-1);
+          for (let c = 0; c < cells; c++) { const v0 = lum[c], vS = lum[last * cells + c], lo = Math.min(v0, vS) + 10, hi = Math.max(v0, vS) - 10; let f = false, m = false, ch2 = Math.abs(v0 - vS) > 14, at = last;
+            for (let ti = 1; ti < last; ti++) { const v = lum[ti * cells + c]; if (at === last && Math.abs(v - vS) < Math.abs(v - v0)) at = ti;
+              if (Math.abs(v - v0) <= 14 || Math.abs(v - vS) <= 14) continue; ch2 = true; if (v > lo && v < hi) f = true; else m = true; }
+            if (m) move++; else if (f || ch2) { if (f) fade++; else flip++; when[c] = at; } }
+          /* A cell that only changed once either appeared with its whole shape or was reached by something growing: a bar,
+             a line drawing itself, a meter filling or draining. Told apart by when: a shape that appears changes all at once;
+             one that grows changes over time, each part a moment after the part next to it. */
+          const done = new Uint8Array(cells);
+          for (let c0 = 0; c0 < cells; c0++) { if (when[c0] < 0 || done[c0]) continue;
+            const part = [c0], ws = []; done[c0] = 1; let steps = 0, jumps = 0;
+            for (let i = 0; i < part.length; i++) { const c = part[i], x = c % cols; ws.push(when[c]);
+              for (const n of [x + 1 < cols ? c + 1 : -1, c + cols < cells ? c + cols : -1, x > 0 ? c - 1 : -1, c - cols]) { if (n < 0 || when[n] < 0) continue;
+                if (n > c && when[n] !== when[c]) { steps++; if (Math.abs(when[n] - when[c]) > 2) jumps++; }
+                if (!done[n]) { done[n] = 1; part.push(n); } } }
+            ws.sort((a, b) => a - b);
+            if (part.length >= 12 && ws[Math.floor(ws.length * .9)] - ws[Math.floor(ws.length * .1)] >= 3 && jumps <= steps * .1) grow += part.length; }
+          const all = fade + move + flip, moving = move + grow;
+          if (fade + flip > 300 && moving < .15 * all) add('fade', '', sc.D / 2, lane, null, Math.round((moving / all) * 100)); }
+      });
+    }
+    return found;
+  }
+  // the list at the top of the page, one line per scene and kind (it is text in the page, so a dumped DOM has it too)
+  function showCheck(found) {
+    const box = el('section', 'check'), ul = el('ul'), groups = new Map();
+    found.forEach((f) => { const k = f.id + '|' + f.kind; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); });
+    const rows = [...groups.values()].sort((a, b) => (LOOK[a[0].kind] || 0) - (LOOK[b[0].kind] || 0));
+    rows.forEach((gp) => { const f = gp[0], li = el('li', LOOK[f.kind] ? 'look' : 'fix'), ex = gp.slice(0, 3).map((x) => `“${x.key}”${f.kind === 'out' ? x.v : ''}`).join(T.sep) + (gp.length > 3 ? T.more(gp.length) : '');
+      li.append(el('b', '', f.id), ' ' + T.kind[f.kind](ex, gp) + (f.kind === 'fade' || f.kind === 'small' ? '' : T.when(f))); ul.append(li); });
+    const fixes = rows.filter((gp) => !LOOK[gp[0].kind]).length;
+    box.append(el('h2', '', T.checked(fixes, rows.length - fixes))); if (rows.length) box.append(ul, el('p', '', T.legend)); else box.classList.add('ok');
+    root.dataset.check = `${fixes} ${rows.length - fixes}`;
+    if (only) app.append(box); else app.prepend(box);
+  }
 
   function size(it) {
-    const wide = !!it.scene.wide;
-    let cssW = it.canvas.parentElement.clientWidth || WIDE;
-    if (wide) { cssW = Math.max(cssW, 640); it.canvas.style.width = cssW + 'px'; }
-    it.stacked = !wide && cssW < 560;                         // narrow screens: the two lanes stack
-    const uw = it.stacked ? LW : WIDE, uh = wide ? it.scene.H : it.stacked ? LH * 2 + GAP : LH;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    it.scale = (cssW / uw) * dpr;
-    it.canvas.width = Math.round(cssW * dpr); it.canvas.height = Math.round((cssW * uh / uw) * dpr);
-    it.canvas.style.aspectRatio = `${uw} / ${uh}`;
+    const cssW = it.cv.parentElement.clientWidth || SW, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let uw, uh;
+    if (it.mini) { uw = MAP.W; uh = MAP.H; }
+    else if (it.scene.labels) { const H = (it.h || it.scene.H || 300) + 36; it.stacked = cssW < 520; uw = it.stacked ? LW : SW; uh = it.stacked ? H * 2 + GAP : H; }
+    else { uw = SW; uh = it.h || it.scene.H || 420; }
+    it.uw = uw; it.uh = uh; it.scale = (cssW / uw) * dpr; it.dirty = true;
+    it.cv.width = Math.round(cssW * dpr); it.cv.height = Math.round((cssW * uh / uw) * dpr); it.cv.style.aspectRatio = `${uw} / ${uh}`;
   }
 
-  function paint(it, t) {
-    const { ctx, scene } = it, g = it.g || (it.g = kit(ctx));
-    ctx.setTransform(it.scale, 0, 0, it.scale, 0, 0);
-    ctx.clearRect(0, 0, WIDE, Math.max(LH * 2 + GAP, scene.H || 0));
-    if (scene.wide) {
-      ctx.save(); ctx.beginPath(); ctx.roundRect(0, 0, WIDE, scene.H, 10); ctx.clip();
-      ctx.fillStyle = P.lane; ctx.fillRect(0, 0, WIDE, scene.H); scene.draw(g, t); ctx.restore(); return;
+  // what a sheet shows now: [scene time, opacity]
+  function shown(it) {
+    const D = it.scene.D;
+    if (!it.started) return [it.scene.still || 0, 1];                 // not reached yet: the key frame
+    if (it.lead > 0) return [it.from, eio(it.lead / LEAD)];
+    if (it.paused) return [Math.min(it.t, D), 1];
+    return [Math.min(it.t, D), Math.min(eo(ramp(it.t, 0, IN)), 1 - eio(ramp(it.t, D, D + OUT)))];
+  }
+
+  function paint(it) {
+    it.dirty = false; ctx = it.ctx; ctx.setTransform(it.scale, 0, 0, it.scale, 0, 0); ctx.clearRect(0, 0, it.uw, it.uh);
+    if (it.mini) { const h = it.host, k = h && h.started && !h.paused && !h.lead ? ap(h.life, .2, .8) : 1, lit = {};
+      Object.entries(it.entry.where).forEach(([key, v]) => (lit[key] = v * k)); MAP.draw(lit, { small: true, t: h ? shown(h)[0] : 0 }); return; }
+    const sc = it.scene, [t, a] = shown(it);
+    const y0 = it.y0 || 0;
+    if (!sc.labels) { if (it.a !== a) it.cv.style.opacity = it.a = a; ctx.save(); ctx.translate(0, -y0); sc.draw(t); ctx.restore(); }
+    else {
+      const H = (it.h || sc.H || 300) + 36;
+      [false, true].forEach((on, i) => {
+        ctx.save(); ctx.translate(it.stacked ? 0 : i * (LW + GAP), it.stacked ? i * (H + GAP) : 0);
+        card(1, 1, LW - 2, H - 2, { shadow: 8, edge: on ? mix(C.rule, C.on, .5) : C.rule });
+        ctx.beginPath(); ctx.roundRect(1, 1, LW - 2, H - 2, 8); ctx.clip();
+        ctx.save(); ctx.translate(0, 36 - y0); sc.draw(t, on); ctx.restore();
+        if (a < 1) rect(2, 2, LW - 4, H - 4, { fill: rgba(C.card, 1 - a), r: 7 });   // the lane's card and title stay; what is on it fades
+        text(sc.labels[i], 16, 20, { size: 14, weight: 700, color: on ? C.on : C.ink2 }); ctx.restore();
+      });
     }
-    [false, true].forEach((on, i) => {
-      ctx.save();
-      ctx.translate(it.stacked ? 0 : i * (LW + GAP), it.stacked ? i * (LH + GAP) : 0);
-      ctx.beginPath(); ctx.roundRect(0, 0, LW, LH, 10); ctx.clip();
-      ctx.fillStyle = P.lane; ctx.fillRect(0, 0, LW, LH);
-      scene.draw(g, t, on);
-      g.text(scene.labels[i], 16, 24, { size: 12, weight: 600, color: on ? P.on : P.muted });
-      ctx.restore();
-    });
+    if (found) found.forEach((f) => { if (f.id !== it.id || !f.box || f.kind === 'small') return; const H = (it.h || sc.H || 300) + 36;   // #check=1: where each problem is
+      ctx.save(); if (sc.labels) ctx.translate(it.stacked ? 0 : f.lane * (LW + GAP), (it.stacked ? f.lane * (H + GAP) : 0) + 36); ctx.translate(0, -y0);
+      rect(f.box.x0 - 3, f.box.y0 - 3, f.box.x1 - f.box.x0 + 6, f.box.y1 - f.box.y0 + 6, { stroke: LOOK[f.kind] ? C.amber : C.stamp, lw: 1.5, dash: [4, 3], r: 3 }); ctx.restore(); });
+    const p = it.started && !it.lead ? clamp(t / sc.D) : 0, v = (p * sc.D).toFixed(1);
+    it.fill.style.transform = `scaleX(${p})`; it.knob.style.left = `${p * 100}%`;
+    if (it.v !== v) { it.v = v; it.bar.setAttribute('aria-valuenow', v); it.bar.setAttribute('aria-valuetext', T.at(v, sc.D)); }
   }
 
-  let playing = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let stills = !playing || param('still') === '1', clock = 0, last = null;
-  if (stills) playing = false;
-  const label = () => { if (button) { button.textContent = playing ? '暂停动画' : '播放动画'; button.setAttribute('aria-pressed', String(!playing)); } };
-  const toggle = () => { playing = !playing; stills = false; label(); };
-
+  let last = null, ticking = false;
   function frame(now) {
-    if (last !== null && playing) clock += Math.min((now - last) / 1000, 0.1);
-    last = now;
-    for (const it of items) {
-      if (!it.visible || it.failed) continue;
-      try { paint(it, stills ? it.scene.still || 0 : clock % it.scene.D); }
-      catch (err) { it.failed = true; console.error(`scene ${it.canvas.dataset.scene}:`, err); }
+    const dt = last === null ? 0 : Math.min((now - last) / 1000, .1); last = now;
+    let live = false;
+    for (const it of sheets) {
+      if (it.paused || !it.started || !it.seen || it.failed) continue;
+      live = true; it.dirty = true;
+      if (it.lead > 0) { it.lead -= dt; if (it.lead <= 0) { it.lead = 0; it.t = it.life = 0; } continue; }
+      it.t += dt; it.life += dt; if (it.t >= it.scene.D + OUT) it.t = 0;
     }
-    requestAnimationFrame(frame);
+    for (const it of items) if (it.mini && it.host && it.host.dirty) it.dirty = true;
+    for (const it of items) {
+      const h = it.host || it;
+      if (!it.dirty || it.failed || (!h.known && !h.started)) continue;   // wait to hear whether the sheet is in view: no flash of the key frame
+      try { paint(it); } catch (err) { it.failed = true; console.error(`scene ${it.id}:`, err); }
+    }
+    if (live) requestAnimationFrame(frame); else { ticking = false; last = null; }   // nothing is moving: stop drawing until something changes
   }
+  const kick = () => { if (!ticking) { ticking = true; requestAnimationFrame(frame); } };
+  const sync = () => {
+    sheets.forEach((it) => { if (it.icon !== it.paused) { it.icon = it.paused; it.btn.innerHTML = it.paused ? ICON.play : ICON.pause; it.btn.title = it.paused ? T.play : T.pause; it.btn.setAttribute('aria-label', it.btn.title); } });
+    if (button) { const any = sheets.some((it) => !it.paused); button.textContent = any ? T.pauseAll : T.playAll; button.setAttribute('aria-pressed', String(!any)); }
+    kick();
+  };
+  // start: fade what the sheet shows now, then play from the beginning
+  const start = (it) => { it.from = shown(it)[0]; it.started = true; it.lead = LEAD; it.dirty = true; };
+  const play = (it) => { if (!it.started || it.lead > 0 || it.t >= it.scene.D - .25) it.t = it.life = 0; it.paused = false; it.started = true; it.lead = 0; it.dirty = true; };
+  const pause = (it) => { if (it.lead > 0) { it.lead = 0; it.started = false; } it.paused = true; it.dirty = true; };
+  const seek = (it, t) => { it.paused = true; it.started = true; it.lead = 0; it.t = clamp(t, 0, it.scene.D); it.dirty = true; sync(); };
+  const toggle = (it) => { (it.paused ? play : pause)(it); sync(); };
+  const wait = (it) => { it.paused = false; it.started = false; it.lead = 0; it.dirty = true; };   // back to the key frame until the reader reaches it
 
-  if (button) button.addEventListener('click', toggle);
-  if (only) items.forEach((it) => it.canvas.addEventListener('click', toggle));
-  const refresh = () => { readPalette(); items.forEach(size); };
+  if (button) button.addEventListener('click', () => { const any = sheets.some((it) => !it.paused); sheets.forEach((it) => (any ? pause(it) : it.near ? play(it) : wait(it))); sync(); });
+  sheets.forEach((it) => {
+    const D = it.scene.D, at = (ev) => { const r = it.bar.getBoundingClientRect(); seek(it, ((ev.clientX - r.left) / r.width) * D); };
+    it.cv.classList.add('play'); it.cv.addEventListener('click', () => toggle(it)); it.btn.addEventListener('click', () => toggle(it));
+    it.bar.addEventListener('pointerdown', (ev) => { it.bar.setPointerCapture(ev.pointerId); it.bar.classList.add('drag'); at(ev); });
+    it.bar.addEventListener('pointermove', (ev) => { if (it.bar.classList.contains('drag')) at(ev); });
+    ['pointerup', 'pointercancel'].forEach((n) => it.bar.addEventListener(n, () => it.bar.classList.remove('drag')));
+    it.bar.addEventListener('keydown', (ev) => {
+      const step = { ArrowLeft: -D / 40, ArrowDown: -D / 40, ArrowRight: D / 40, ArrowUp: D / 40, PageDown: -D / 8, PageUp: D / 8 }[ev.key];
+      if (step) seek(it, (it.started ? it.t : 0) + step); else if (ev.key === 'Home') seek(it, 0); else if (ev.key === 'End') seek(it, D); else if (ev.key === ' ' || ev.key === 'Enter') toggle(it); else return;
+      ev.preventDefault();
+    });
+  });
+  const refresh = () => { items.forEach(size); kick(); };
   window.addEventListener('resize', refresh);
   window.addEventListener('hashchange', () => location.reload());
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readPalette);
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((seen) => seen.forEach((e) => { const it = items.find((i) => i.canvas === e.target); if (it) it.visible = e.isIntersecting; }), { rootMargin: '200px' });
-    items.forEach((it) => io.observe(it.canvas));
+  if (hasIO) {
+    const io = new IntersectionObserver((seen) => {
+      seen.forEach((e) => { const it = sheets.find((i) => i.cv === e.target); if (!it) return;
+        const first = !it.known; it.known = true; it.dirty = true;
+        it.seen = e.isIntersecting; it.near = e.intersectionRatio >= (it.cv.clientHeight > 560 ? .25 : .5);   // a sheet taller than the window never shows half of itself
+        if (it.paused) return;
+        if (!it.seen) wait(it); else if (it.near && !it.started) (first ? play : start)(it); });   // already in view when the page opens: play at once
+      kick();
+    }, { threshold: [0, .25, .5] });
+    sheets.forEach((it) => io.observe(it.cv));
   }
   // Inside a note the page reports its height, so the frame around it can fit.
   if (window.parent !== window) {
-    const report = () => window.parent.postMessage({ type: 'mdtool-explainer', scene: only, height: Math.ceil(app.getBoundingClientRect().height) }, '*');
+    const captioned = entries.some((e) => e.id === only && e.caption && SCENES[e.id]);
+    const report = () => window.parent.postMessage({ type: 'mdtool-explainer', scene: only, caption: captioned, height: Math.ceil(app.getBoundingClientRect().height) }, '*');
     if ('ResizeObserver' in window) new ResizeObserver(report).observe(app);
     window.addEventListener('load', report);
   }
-  window.__explainer = { stills(v) { stills = v; if (v) playing = false; items.forEach((it) => { it.visible = true; }); label(); }, scenes: Object.keys(SCENES) };
-  label(); refresh(); requestAnimationFrame(frame);
+  // stills(true): every sheet frozen at its key frame, also the ones out of view; stills(false): play again
+  sheets.forEach(fit);
+  let found = null;
+  if (checking) { found = check(sheets); showCheck(found);                                   // each sheet stops where its first problem shows
+    if (frozen === null) sheets.forEach((it) => { const f = found.find((x) => x.id === it.id && !LOOK[x.kind] && x.kind !== 'small' && x.kind !== 'error'); if (f) it.t = f.t; }); }
+  window.__explainer = { check: () => found || check(sheets), stills(v) { sheets.forEach((it) => { if (v) seek(it, it.scene.still || 0); else if (it.near) play(it); else wait(it); }); sync(); }, scenes: Object.keys(SCENES) };
+  sync(); refresh();
 })();
 </script>
 </body>

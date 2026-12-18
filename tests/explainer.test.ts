@@ -80,23 +80,51 @@ test('the explainer template is self-contained and its example scenes draw at ev
   assert.ok(scripts[1].includes('EDIT FROM HERE') && scripts[1].includes('EDIT UP TO HERE'));
 
   // Run the drawing helpers and the editable block against a canvas that accepts every call.
-  const ctx: Record<string, unknown> = new Proxy({}, { get: (target: Record<string, unknown>, key: string) => (key in target ? target[key] : () => undefined), set: (target: Record<string, unknown>, key: string, value) => ((target[key] = value), true) });
+  const ctx: Record<string, unknown> = new Proxy(
+    { measureText: (s: string) => ({ width: String(s).length * 8 }) } as Record<string, unknown>,
+    { get: (target: Record<string, unknown>, key: string) => (key in target ? target[key] : () => undefined), set: (target: Record<string, unknown>, key: string, value) => ((target[key] = value), true) },
+  );
   const sandbox = vm.createContext({ Math, console });
   vm.runInContext(scripts[0], sandbox);
   vm.runInContext(scripts[1], sandbox);
   const { ids, sceneIds, problems } = JSON.parse(vm.runInContext(
     `(() => {
+      ctx = __ctx;
       const ids = PAGE.sections.flatMap((s) => s.entries.map((e) => e.id)), problems = [];
-      const g = kit(__ctx);
       for (const [id, scene] of Object.entries(SCENES)) {
         if (!(scene.D > 0) || !(scene.still >= 0 && scene.still <= scene.D)) problems.push(id + ': D or still');
-        if (!scene.wide && (!Array.isArray(scene.labels) || scene.labels.length !== 2)) problems.push(id + ': labels');
-        for (let t = 0; t <= scene.D; t += 0.05) for (const on of scene.wide ? [undefined] : [false, true]) scene.draw(g, t, on);
+        if (scene.labels && (!Array.isArray(scene.labels) || scene.labels.length !== 2)) problems.push(id + ': labels');
+        for (let t = 0; t <= scene.D; t += 0.05) for (const on of scene.labels ? [false, true] : [undefined]) scene.draw(t, on);
       }
+      if (MAP) for (let k = 0; k <= 1; k += 0.25) for (const small of [false, true]) MAP.draw({}, { small, t: k });
       return JSON.stringify({ ids, sceneIds: Object.keys(SCENES), problems });
     })()`,
     Object.assign(sandbox, { __ctx: ctx }),
   ) as string) as { ids: string[]; sceneIds: string[]; problems: string[] };
   assert.deepEqual(problems, []);
   assert.deepEqual([...ids].sort(), [...sceneIds].sort());
+
+  // The helpers that make something move rather than appear.
+  const moved = JSON.parse(vm.runInContext(
+    `JSON.stringify({
+      corner: spot([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], 0.75),
+      ends: [spot([{ x: 2, y: 3 }, { x: 8, y: 3 }], -1), spot([{ x: 2, y: 3 }, { x: 8, y: 3 }], 2)],
+      phases: [cyc(0.5, 2), cyc(2.5, 2), cyc(1, 2, 3), cyc(4, 2, 3)],
+      token: [token([{ x: 0, y: 0 }, { x: 10, y: 0 }], 0), token([{ x: 0, y: 0 }, { x: 10, y: 0 }], 0.5), token([{ x: 0, y: 0 }, { x: 10, y: 0 }], 1), token([{ x: 0, y: 0 }, { x: 10, y: 0 }], 1, { keep: true })],
+    })`,
+    sandbox,
+  ) as string);
+  assert.deepEqual(moved.corner, { x: 10, y: 5 });
+  assert.deepEqual(moved.ends, [{ x: 2, y: 3 }, { x: 8, y: 3 }]);
+  assert.deepEqual(moved.phases, [0.25, 0.25, 0, 0.5]);
+  assert.deepEqual(moved.token, [null, { x: 5, y: 0 }, null, { x: 10, y: 0 }]);
+
+  // A lane scene is draw(t, on): no helper may share that name, or the lane could not call it.
+  assert.equal(vm.runInContext("typeof on", sandbox), "undefined");
+  // A stamp lands from larger down to its size and never under it, so size-13 text stays size 13.
+  const smallest = vm.runInContext(
+    `(() => { const seen = []; ctx.scale = (k) => seen.push(k); for (let k = 0.05; k <= 1.0001; k += 0.05) stamp("x", 0, 0, k, { size: 13 }); return Math.min(...seen); })()`,
+    sandbox,
+  ) as number;
+  assert.ok(smallest >= 1, `stamp drawn at scale ${smallest}`);
 });
