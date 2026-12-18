@@ -86,6 +86,9 @@ const ALERT_CONFIG = {
 
 type AlertType = keyof typeof ALERT_CONFIG;
 
+/** The title of a correction record: a date and the fixed words (the older wordings are still read). */
+const CORRECTION_TITLE = /^(\d{4}-\d{2}-\d{2})\s+(?:更正记录|Correction|Evolution Update|演进更新)$/i;
+
 function extractNodeText(node: React.ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(extractNodeText).join('');
@@ -514,10 +517,14 @@ function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & 
 
         // > [!DETAILS] title: a block that stays folded until the reader opens it. The text is all
         // in the note, so an agent reading the file sees it; a person reading is not slowed by it.
-        if (match[1].toUpperCase() === 'DETAILS') {
+        // A correction record (> [!NOTE] 2026-01-05 更正记录: what the note said before, and why it
+        // changed) is folded the same way: it is the note's history, not what the note says now.
+        const record =
+          match[1].toUpperCase() === 'NOTE' ? CORRECTION_TITLE.exec(customTitle || '') : null;
+        if (match[1].toUpperCase() === 'DETAILS' || record) {
           return (
-            <details className="md-fold">
-              <summary>{customTitle || '展开细节'}</summary>
+            <details className={record ? 'md-fold md-fold-record' : 'md-fold'}>
+              <summary>{record ? `更正记录 · ${record[1]}` : customTitle || '展开细节'}</summary>
               <div className="md-fold-body">
                 {hasRemainingInFirstP && <p>{remainingPChildren}</p>}
                 {restBlocks}
