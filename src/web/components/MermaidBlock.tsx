@@ -48,41 +48,41 @@ const DIAGRAM_FONT =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif";
 
 /**
- * The colours of a diagram, taken from the paper theme: ink lines on paper, one green accent,
- * amber for notes. No blue, no shadows — a figure in a printed book, not a dashboard widget.
+ * The colours of a diagram, taken from the paper theme (纸面图解): ink lines on warm paper, card
+ * nodes, one teal accent, amber notes. No blue, no shadows — a figure in a printed book.
  */
 function diagramPalette(theme: 'light' | 'dark') {
   return theme === 'dark'
     ? {
-        paper: '#19211d',
-        ink: '#e4ebe6',
-        inkSoft: '#b4c2ba',
-        muted: '#8c9c93',
-        line: '#7f9087',
-        nodeFill: '#1f2924',
-        nodeBorder: '#93a39a',
-        groupFill: '#151c18',
-        groupBorder: '#3d4c44',
-        accent: '#6fcda8',
-        accentFill: '#1d3229',
-        noteFill: '#33291b',
-        noteBorder: '#7a6340',
-        noteText: '#e8c998',
+        paper: '#27241f',
+        ink: '#ede6d8',
+        inkSoft: '#cdc4b5',
+        muted: '#a0978a',
+        line: '#958b7d',
+        nodeFill: '#2a2621',
+        nodeBorder: '#a89e8f',
+        groupFill: '#211e1a',
+        groupBorder: '#534b40',
+        accent: '#6cc4b6',
+        accentFill: '#1f332f',
+        noteFill: '#3a2f1c',
+        noteBorder: '#7d6640',
+        noteText: '#ecd0a0',
       }
     : {
-        paper: '#ffffff',
-        ink: '#17211c',
-        inkSoft: '#3c4842',
-        muted: '#56625b',
-        line: '#5f6d65',
-        nodeFill: '#ffffff',
-        nodeBorder: '#2f3b35',
-        groupFill: '#f3f6f4',
-        groupBorder: '#c9d3cd',
-        accent: '#1d6b52',
-        accentFill: '#e7f1ec',
-        noteFill: '#fbf1e4',
-        noteBorder: '#dcc19a',
+        paper: '#fbf8f2',
+        ink: '#1e1c19',
+        inkSoft: '#3f3a34',
+        muted: '#6b6358',
+        line: '#5d564d',
+        nodeFill: '#fbf8f2',
+        nodeBorder: '#3f3a34',
+        groupFill: '#efe8dc',
+        groupBorder: '#d6cdbe',
+        accent: '#23695f',
+        accentFill: '#dceae4',
+        noteFill: '#f6ead2',
+        noteBorder: '#d9bd8a',
         noteText: '#5c3a12',
       };
 }

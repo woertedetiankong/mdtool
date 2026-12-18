@@ -1,67 +1,83 @@
 :root {
-  --bg-app: #fbfcfb;
-  --bg-sidebar: #fbfcfb;
-  --bg-elevated: #ffffff;
-  --bg-subtle: #eef4f0;
-  --bg-hover: #e2ebe5;
-  --bg-code: #f1f5f2;
-  --border: #dce3de;
-  --border-strong: #bfcbc4;
-  --text-primary: #17211c;
-  --text-secondary: #3c4842;
-  --text-muted: #56625b;
-  --accent: #1d6b52;
-  --accent-soft: #e7f1ec;
-  --accent-hover: #124836;
+  /* Paper style (纸面图解), shared with the course videos and the animated explainers:
+     warm paper, ink, cards with a soft shadow, a teal accent, highlighter yellow, stamp red. */
+  --bg-app: #f3eee4;
+  --bg-sidebar: #eae3d6;
+  --bg-elevated: #fbf8f2;
+  --bg-subtle: #ece5d8;
+  --bg-hover: #e3dbcc;
+  --bg-code: #efe8dc;
+  --border: #dbd1c1;
+  --border-strong: #c4b7a3;
+  --text-primary: #1e1c19;
+  --text-secondary: #3f3a34;
+  --text-muted: #6b6358;
+  --accent: #23695f;
+  --accent-soft: #dceae4;
+  --accent-hover: #174b44;
   --on-accent: #ffffff;
-  --danger: #b42318;
-  --danger-soft: #fdf0ee;
-  --warning: #8a4b12;
-  --warning-soft: #fbf1e4;
-  --success: #1d6b52;
-  --success-soft: #e7f1ec;
-  --tip: #1d6b52;
-  --tip-soft: #e7f1ec;
-  --note: #2c5f8a;
-  --note-soft: #eaf1f7;
-  --shadow-sm: 0 1px 2px rgba(23, 33, 28, 0.06);
-  --shadow-lg: 0 18px 48px rgba(23, 33, 28, 0.18);
+  --danger: #b0302a;
+  --danger-soft: #f6e2dc;
+  --warning: #85560f;
+  --warning-soft: #f6ead2;
+  --success: #23695f;
+  --success-soft: #dceae4;
+  --tip: #23695f;
+  --tip-soft: #dceae4;
+  --note: #4b5d78;
+  --note-soft: #e4e8ee;
+  --ink: #1e1c19;
+  --on-ink: #f3eee4;
+  --highlight: rgba(244, 207, 85, 0.55);
+  --shadow-sm: 0 1px 2px rgba(70, 50, 20, 0.08);
+  --shadow-card: 0 6px 20px rgba(70, 50, 20, 0.1), 0 0 0 1px rgba(70, 50, 20, 0.05);
+  --shadow-lg: 0 18px 48px rgba(70, 50, 20, 0.22);
+  /* paper grain: SVG noise drawn by the browser, nothing is fetched */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .24 0 0 0 0 .15 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* Reading face: a Chinese serif where the system has one, the UI sans where it does not
      (Windows ships no screen-quality Chinese serif, and nothing is fetched from the network). */
   --font-serif: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
+  /* Latin display face for terms and titles */
+  --font-word: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Songti SC', serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, Menlo, monospace;
 }
 
+/* Dark: a warm desk, not a cold screen. */
 [data-theme='dark'] {
-  --bg-app: #121815;
-  --bg-sidebar: #121815;
-  --bg-elevated: #19211d;
-  --bg-subtle: #1f2924;
-  --bg-hover: #2a3630;
-  --bg-code: #19211d;
-  --border: #2b3731;
-  --border-strong: #3d4c44;
-  --text-primary: #e4ebe6;
-  --text-secondary: #b4c2ba;
-  --text-muted: #8c9c93;
-  --accent: #6fcda8;
-  --accent-soft: rgba(111, 205, 168, 0.14);
-  --accent-hover: #93ddbf;
-  --on-accent: #0f1a15;
-  --danger: #f47c6f;
-  --danger-soft: rgba(244, 124, 111, 0.14);
-  --warning: #e0a45c;
-  --warning-soft: rgba(224, 164, 92, 0.15);
-  --success: #6fcda8;
-  --success-soft: rgba(111, 205, 168, 0.14);
-  --tip: #6fcda8;
-  --tip-soft: rgba(111, 205, 168, 0.13);
-  --note: #7fb4de;
-  --note-soft: rgba(127, 180, 222, 0.13);
+  --bg-app: #1d1b18;
+  --bg-sidebar: #181613;
+  --bg-elevated: #27241f;
+  --bg-subtle: #2a2621;
+  --bg-hover: #35302a;
+  --bg-code: #23201c;
+  --border: #3a352e;
+  --border-strong: #534b40;
+  --text-primary: #ede6d8;
+  --text-secondary: #cdc4b5;
+  --text-muted: #a0978a;
+  --accent: #6cc4b6;
+  --accent-soft: rgba(108, 196, 182, 0.14);
+  --accent-hover: #93d6cb;
+  --on-accent: #14211f;
+  --danger: #e8776c;
+  --danger-soft: rgba(232, 119, 108, 0.14);
+  --warning: #e2a95e;
+  --warning-soft: rgba(226, 169, 94, 0.15);
+  --success: #6cc4b6;
+  --success-soft: rgba(108, 196, 182, 0.14);
+  --tip: #6cc4b6;
+  --tip-soft: rgba(108, 196, 182, 0.13);
+  --note: #a3b5cf;
+  --note-soft: rgba(163, 181, 207, 0.13);
+  --ink: #ede6d8;
+  --on-ink: #1d1b18;
+  --highlight: rgba(244, 207, 85, 0.24);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-card: 0 6px 20px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 240, 210, 0.04);
   --shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.55);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .95 0 0 0 0 .85 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 * {
@@ -1832,7 +1848,7 @@ textarea {
 .explainer-embed iframe {
   display: block;
   width: 100%;
-  aspect-ratio: 720 / 280;
+  aspect-ratio: 720 / 480;
   border: 0;
   border-radius: 10px;
   background: var(--bg-subtle);
@@ -1856,6 +1872,7 @@ textarea {
 }
 
 .explainer-embed figcaption a {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -2153,4 +2170,173 @@ textarea {
 
 [data-theme='dark'] .pack-drop-overlay {
   background: rgba(18, 24, 21, 0.82);
+}
+
+/* =====================================================================
+   Paper style (纸面图解): the details that make the workbench read as a
+   printed sheet. Colours come from the tokens above; this block adds the
+   grain, the ink rules, the cards and the highlighter.
+   ===================================================================== */
+.app-shell,
+.sidebar {
+  background-image: var(--grain);
+}
+
+.topbar {
+  background: transparent;
+}
+
+.brand {
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.sidebar-search-btn:hover {
+  border-bottom-color: var(--ink);
+}
+
+.tree-item.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--accent);
+}
+
+/* Buttons: pills with an ink edge; the main action is ink on paper. */
+.btn {
+  border-radius: 999px;
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  padding-inline: 13px;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--bg-elevated);
+}
+
+.btn-primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: #fff;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+}
+
+/* Reading view */
+.markdown-body h1 {
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+
+.markdown-body h2 {
+  font-weight: 900;
+  margin-top: 48px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.markdown-body h3 {
+  font-weight: 800;
+}
+
+.markdown-body mark {
+  color: inherit;
+  background: linear-gradient(transparent 50%, var(--highlight) 50%);
+  padding: 0 2px;
+}
+
+.markdown-body strong {
+  font-weight: 800;
+}
+
+.markdown-body ::selection {
+  background: var(--highlight);
+}
+
+.markdown-body blockquote {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-card);
+  padding: 14px 20px;
+}
+
+.md-alert {
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid color-mix(in srgb, var(--note) 22%, transparent);
+}
+
+.md-alert.alert-warning {
+  border-color: color-mix(in srgb, var(--warning) 28%, transparent);
+}
+
+.md-alert.alert-tip {
+  border-color: color-mix(in srgb, var(--tip) 26%, transparent);
+}
+
+.md-alert.alert-caution {
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+
+.md-alert-title {
+  letter-spacing: 0.06em;
+}
+
+.markdown-body th {
+  border-bottom: 2px solid var(--ink);
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.markdown-body pre {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.markdown-body code:not(pre code) {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.markdown-body img {
+  border-radius: 8px;
+  box-shadow: var(--shadow-card);
+}
+
+.mermaid-card {
+  box-shadow: var(--shadow-card);
+  border-color: var(--border);
+}
+
+.fm-tag {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* An explainer brings its own paper plate */
+.explainer-embed iframe {
+  background: transparent;
+}
+
+.modal-box,
+.drawer-panel,
+.menu-pop {
+  background-image: var(--grain);
 }
