@@ -1,6 +1,7 @@
 import React, { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { ImagePlus, Save, X } from 'lucide-react';
 import { api, relativePathToAsset } from '../api';
+import { mediaProblem, pastedMedia } from './CardComposer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface MarkdownEditorProps {
@@ -80,52 +81,43 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   };
 
   const uploadFile = async (file: File) => {
+    const problem = mediaProblem(file);
+    if (problem) {
+      onNotify(problem);
+      return;
+    }
     setUploading(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('读取图片失败'));
-        reader.readAsDataURL(file);
-      });
       const slug = docPath.replace(/^topics\//, '').replace(/\.md$/i, '').replace(/\//g, '-');
-      const res = await api.uploadAsset(slug, file.name || 'screenshot.png', dataUrl);
+      const res = await api.uploadFile(slug, file.name, file);
       const rel = relativePathToAsset(docPath, res.assetRelPath);
       insertAtCursor(`\n![${file.name.replace(/\.[^.]+$/, '') || '截图'}](${rel})\n`);
-      onNotify(`图片已归档到 ${res.assetRelPath}`);
+      onNotify(`已归档到 ${res.assetRelPath}`);
     } catch (err) {
-      onNotify(`上传图片失败：${(err as Error).message}`);
+      onNotify(`没有传上：${(err as Error).message}`);
     } finally {
       setUploading(false);
     }
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) {
-          e.preventDefault();
-          void uploadFile(file);
-          return;
-        }
-      }
-    }
+    const file = pastedMedia(e.target, e.clipboardData);
+    if (!file) return;
+    e.preventDefault();
+    void uploadFile(file);
   };
 
   return (
     <div className="editor-layout">
       <div className="editor-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span>编辑模式 · 支持直接 Ctrl+V 粘贴截图自动归档到 assets/</span>
+          <span>编辑模式 · 截图可以直接粘贴，会归档到 assets/</span>
           <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
             <ImagePlus size={13} />
-            <span>{uploading ? '上传中...' : '插入图片'}</span>
+            <span>{uploading ? '正在上传…' : '插入图片或视频'}</span>
             <input
               type="file"
-              accept="image/*"
+              accept="image/*,video/*"
               style={{ display: 'none' }}
               onChange={(e) => {
                 const file = e.target.files?.[0];

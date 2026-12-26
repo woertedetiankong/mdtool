@@ -8,8 +8,9 @@ import {
   Folder,
   FolderCog,
   FolderOpen,
+  GalleryVerticalEnd,
   Inbox,
-  LayoutGrid,
+  LineChart,
   MoonStar,
   PanelLeftClose,
   Plus,
@@ -23,14 +24,19 @@ export const SIDEBAR_SHORTCUT = /Mac|iPhone|iPad/.test(navigator.platform) ? '�
 
 interface SidebarProps {
   tree: TreeNode[];
+  /** The same tree without its cards, which live on the wall. */
+  longTree: TreeNode[];
+  longCount: number;
   stats: WikiStats | null;
   dreamStatus: DreamStatus | null;
   activePath: string;
-  /** Number of training-phenomenon entries, shown on the gallery button. */
+  /** What the main area shows; a note is highlighted only while one is read as a page. */
+  view: 'cards' | 'doc' | 'atlas';
+  cardCount: number;
   phenomenaCount: number;
-  /** True while the phenomenon gallery is on screen (no note is highlighted then). */
-  atlasActive: boolean;
+  onOpenCards: () => void;
   onOpenAtlas: () => void;
+  onNewCard: () => void;
   onSelect: (path: string) => void;
   onOpenSearch: () => void;
   onNewDoc: () => void;
@@ -55,12 +61,17 @@ function collectConflictNodes(nodes: TreeNode[]): TreeNode[] {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   tree,
+  longTree,
+  longCount,
   stats,
   dreamStatus,
   activePath,
+  view,
+  cardCount,
   phenomenaCount,
-  atlasActive,
+  onOpenCards,
   onOpenAtlas,
+  onNewCard,
   onSelect,
   onOpenSearch,
   onNewDoc,
@@ -74,6 +85,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const packInputRef = useRef<HTMLInputElement>(null);
   const [onlyConflicts, setOnlyConflicts] = useState(false);
+  // Long notes stay out of the way until asked for; the choice is remembered
+  const [notesOpen, setNotesOpen] = useState(() => localStorage.getItem('mdtool-long-notes') === 'open');
+  const toggleNotes = () => {
+    localStorage.setItem('mdtool-long-notes', notesOpen ? 'closed' : 'open');
+    setNotesOpen(!notesOpen);
+  };
 
   const conflictNodes = useMemo(() => collectConflictNodes(tree), [tree]);
 
@@ -103,7 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       );
     }
 
-    const isActive = !atlasActive && node.path === activePath;
+    const isActive = view === 'doc' && node.path === activePath;
     return (
       <div
         key={node.path}
@@ -112,7 +129,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onClick={() => onSelect(node.path)}
         title={node.hasConflict ? `${node.path}（包含待裁决 CONFLICT）` : node.path}
       >
-        <FileText size={14} style={{ flexShrink: 0 }} />
+        {node.card ? (
+          <GalleryVerticalEnd size={14} style={{ flexShrink: 0 }} />
+        ) : (
+          <FileText size={14} style={{ flexShrink: 0 }} />
+        )}
         <span className="tree-item-label">{node.title}</span>
         {node.hasConflict && (
           <span className="conflict-badge" title="包含待裁决的 CONFLICT 冲突">
@@ -155,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <button className="sidebar-search-btn" onClick={onOpenSearch}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Search size={14} />
-          <span>全文搜索笔记...</span>
+          <span>搜索卡片和笔记…</span>
         </span>
         <span className="kbd">Ctrl K</span>
       </button>
@@ -164,10 +185,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           className="btn btn-sm"
           style={{ flex: 1 }}
-          onClick={onNewDoc}
+          onClick={onNewCard}
+          title="写一张新卡片（也可以把视频或图片直接拖进窗口）"
         >
           <Plus size={14} />
-          <span>新建笔记</span>
+          <span>新卡片</span>
         </button>
         <button
           className="btn btn-sm"
@@ -202,31 +224,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <button
         type="button"
-        className={`sidebar-atlas-btn ${atlasActive ? 'active' : ''}`}
+        className={`sidebar-atlas-btn ${view === 'cards' ? 'active' : ''}`}
+        onClick={onOpenCards}
+      >
+        <GalleryVerticalEnd size={15} />
+        <span>卡片墙</span>
+        <span className="count">{cardCount}</span>
+      </button>
+      <button
+        type="button"
+        className={`sidebar-atlas-btn ${view === 'atlas' ? 'active' : ''}`}
         onClick={onOpenAtlas}
         title="按症状浏览训练现象"
       >
-        <LayoutGrid size={15} />
+        <LineChart size={15} />
         <span>训练现象</span>
         <span className="count">{phenomenaCount}</span>
       </button>
 
-      <div className="sidebar-tree">
-        {onlyConflicts ? (
-          conflictNodes.length === 0 ? (
-            <div style={{ padding: '16px 12px', fontSize: 13, color: 'var(--text-muted)' }}>
-              当前没有待裁决冲突
-            </div>
-          ) : (
-            conflictNodes.map((node) => renderNode(node, 0))
-          )
-        ) : tree.length === 0 ? (
-          <div style={{ padding: '16px 12px', fontSize: 13, color: 'var(--text-muted)' }}>
-            暂无笔记，试试在 AI 对话里输入 <code>/wiki</code>
-          </div>
-        ) : (
-          tree.map((node) => renderNode(node, 0))
+      <div className="sidebar-notes-head">
+        <button type="button" onClick={toggleNotes} aria-expanded={notesOpen || onlyConflicts} disabled={onlyConflicts}>
+          {notesOpen || onlyConflicts ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <span>{onlyConflicts ? '有待裁决冲突的' : '长笔记'}</span>
+          <span className="count">{onlyConflicts ? conflictNodes.length : longCount}</span>
+        </button>
+        {!onlyConflicts && (
+          <button type="button" className="is-icon" onClick={onNewDoc} title="写一篇长笔记" aria-label="写一篇长笔记">
+            <Plus size={14} />
+          </button>
         )}
+      </div>
+      <div className="sidebar-tree">
+        {onlyConflicts
+          ? conflictNodes.map((node) => renderNode(node, 0))
+          : notesOpen && longTree.map((node) => renderNode(node, 0))}
       </div>
 
       <div className="sidebar-dream-wrap">
@@ -253,8 +284,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {stats && (
         <div className="sidebar-footer">
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>共 {stats.totalDocs} 篇笔记</span>
-            <span>{stats.totalAssets} 张图</span>
+            <span>{stats.totalCards} 张卡片</span>
+            <span>{longCount} 篇长笔记</span>
           </div>
           <button
             type="button"

@@ -2,6 +2,7 @@
 import { Command } from 'commander';
 import { exec } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   CONFIG_FILE,
@@ -11,6 +12,7 @@ import {
   saveConfig,
   saveShareSignature,
 } from '../server/config.js';
+import { makeFilm, makeSheet, makeStill, type FilmReport } from '../server/filmService.js';
 import { createServer } from '../server/index.js';
 import { buildExport, printable, readPackFile, savePack, summarizePack } from '../server/shareService.js';
 import { UNSIGNED, formatBytes, type PackSummary } from '../shared/notePack.js';
@@ -49,7 +51,7 @@ program
   .description('初始化本地知识库目录 (Git) 并一键安装跨三端 /wiki Skill')
   .option('-d, --dir <path>', '知识库存放目录 (默认 ~/ai-wiki)')
   .option('-p, --port <number>', `默认 Web 服务端口 (未配置过时为 ${DEFAULT_PORT})`)
-  .option('--no-demo', '不创建示例引导文章')
+  .option('--no-demo', '不放入示例卡片')
   .option('--all-targets', '强制安装到全部三端目录，即使本机尚未安装该工具')
   .action(async (opts: { dir?: string; port?: string; demo: boolean; allTargets?: boolean }) => {
     const existing = loadConfig();
@@ -70,7 +72,7 @@ program
       console.log(`   - ${item}`);
     }
     console.log('\n🚀 下一步:');
-    console.log('   1. 在 Antigravity / Claude Code / Codex 中直接输入 /wiki 沉淀技术笔记');
+    console.log('   1. 在 Antigravity / Claude Code / Codex 中直接输入 /wiki，把刚聊出来的东西存成卡片');
     console.log('   2. 运行 `npm run start` 或 `mdtool serve` 打开本地知识库网页\n');
   });
 
@@ -142,8 +144,9 @@ program
     console.log('\n📊 MDTool 状态检查\n');
     console.log(`配置文件:   ${CONFIG_FILE} (${fs.existsSync(CONFIG_FILE) ? '已存在' : '未创建，使用默认值'})`);
     console.log(`知识库目录: ${stats.wikiDir} (${fs.existsSync(stats.wikiDir) ? '已存在' : '未初始化'})`);
-    console.log(`文章数量:   ${stats.totalDocs} 篇`);
-    console.log(`图片资源:   ${stats.totalAssets} 个`);
+    console.log(`卡片:       ${stats.totalCards} 张`);
+    console.log(`长笔记:     ${stats.totalNotes} 篇`);
+    console.log(`图片和短片: ${stats.totalAssets} 个文件`);
     console.log('\nSkill 安装情况:');
     for (const target of getSkillTargets()) {
       const ok = fs.existsSync(target.destFile);
@@ -190,9 +193,9 @@ function printPackSummary(summary: PackSummary): void {
 
 program
   .command('share <note>')
-  .description('把一篇笔记（路径或 slug）连同它引用的图片和动画导出为 .mdpack 分享文件')
+  .description('把一张卡片或一篇笔记（路径或 slug）连同它的短片、图片导出为 .mdpack 分享文件')
   .option('-d, --dir <path>', '知识库目录')
-  .option('--with <slug...>', '一并带上这篇笔记用 [[slug]] 链接到的笔记')
+  .option('--with <slug...>', '一并带上同一组的其他卡片，或它用 [[slug]] 链接到的笔记')
   .option('--from <name>', '署名（会记住，下次默认使用；不会从 git 读取）')
   .option('-o, --output <file>', '输出文件（默认 <slug>.mdpack，已存在时不会覆盖）')
   .action((note: string, opts: { dir?: string; with?: string[]; from?: string; output?: string }) => {
@@ -227,6 +230,11 @@ program
       const local = leftOut.find((l) => l.ref === ref);
       console.log(`   - [[${ref}]]${local ? `（${local.path}，可用 --with ${ref} 带上）` : '（知识库里没有这篇）'}`);
     }
+    const sameSet = leftOut.filter((l) => !plan.linksNotIncluded.includes(l.ref));
+    if (sameSet.length > 0) {
+      console.log(`\n同一组里没有带上的卡片 (${sameSet.length}):`);
+      for (const l of sameSet) console.log(`   - ${l.path} 「${l.title}」（可用 --with ${path.posix.basename(l.ref)} 带上）`);
+    }
     for (const m of plan.missingAssets) console.log(`\n⚠ ${m.note} 引用的 ${m.ref} 未包含：${m.reason}`);
     for (const w of plan.warnings) console.log(`\n⚠ ${w}`);
     console.log('');
@@ -259,6 +267,53 @@ program
     }
     if (result.indexUpdated) console.log('   - _index.md（## 收到的分享）');
     console.log(result.hash ? `\nGit 提交: ${result.hash}\n` : '\n');
+  });
+
+program
+  .command('film <script>')
+  .description('把一段短片脚本 (film.js) 拍成 mp4，封面存在旁边；写法见 /wiki Skill 目录里的 film-stage.html')
+  .option('-o, --output <file>', '输出文件（默认与脚本同名：film.js → film.mp4）')
+  .option('--sheet [file]', '只出一张 12 格的分镜图，先看画面再拍（默认写到系统临时目录）')
+  .option('--span <from-to>', '分镜图只看其中几秒，例如 5-8：动得快的地方，整片 12 格看不清')
+  .option('--still [file]', '只出最后一格，存成图片：给不需要动的内容用')
+  .action(async (script: string, opts: { output?: string; sheet?: string | true; span?: string; still?: string | true }) => {
+    const scriptPath = path.resolve(script);
+    const beside = (ext: string) => scriptPath.replace(/\.[^./\\]+$/, '') + ext;
+    const started = Date.now();
+    let outFile: string;
+    let report: FilmReport;
+    if (opts.sheet || opts.span) {
+      const [from, to] = (opts.span ?? '').split('-').map(parseFloat);
+      if (opts.span && !(from >= 0 && to > from)) throw new Error('--span 要写成「开始-结束」的秒数，例如 5-8');
+      const name = `${path.basename(path.dirname(scriptPath))}-${path.basename(scriptPath, path.extname(scriptPath))}-sheet.png`;
+      outFile = typeof opts.sheet === 'string' ? path.resolve(opts.sheet) : path.join(os.tmpdir(), name);
+      report = await makeSheet(scriptPath, outFile, opts.span ? [from, to] : undefined);
+    } else if (opts.still) {
+      outFile = opts.still === true ? beside('.png') : path.resolve(opts.still);
+      report = await makeStill(scriptPath, outFile);
+    } else {
+      outFile = opts.output ? path.resolve(opts.output) : beside('.mp4');
+      const live = process.stderr.isTTY;
+      report = await makeFilm(scriptPath, outFile, (done, total) => {
+        if (live) process.stderr.write(`\r正在拍 ${Math.round((done / total) * 100)}%`);
+      });
+      if (live) process.stderr.write('\r\x1b[K');
+    }
+
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    console.log(`✅ ${outFile} (${formatBytes(fs.statSync(outFile).size)}，用时 ${seconds} 秒)`);
+    if (opts.still) {
+      console.log(`底色 ${report.ink}`);
+    } else {
+      console.log(`片长 ${report.duration.toFixed(1)} 秒，底色 ${report.ink}`);
+      for (const line of report.lines) {
+        console.log(`   ${line.at.toFixed(1).padStart(5)}  ${line.big ? '大字  ' : ''}${line.text.replace(/\n/g, ' / ')}`);
+      }
+    }
+    if (report.notes.length > 0) {
+      console.log('\n⚠ 需要看一眼的地方:');
+      for (const note of report.notes) console.log(`   - ${note}`);
+    }
   });
 
 program.parseAsync(process.argv).catch((err) => {

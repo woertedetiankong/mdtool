@@ -2,20 +2,27 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import {
   Copy,
   FileDown,
+  GalleryVerticalEnd,
   History,
   Moon,
   MoreHorizontal,
   PanelLeftOpen,
   PenTool,
   Pencil,
+  Plus,
   Share2,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
+import { splitPrompt } from '../shared/card';
 import { localDateString } from '../shared/frontmatter';
 import { api, isApiError, relativePathToAsset } from './api';
-import { Atlas, PHENOMENA_DIR, collectPhenomena } from './components/Atlas';
+import { Atlas, PHENOMENA_DIR, collectPhenomena, isPhenomenon } from './components/Atlas';
+import { CardComposer, mediaProblem } from './components/CardComposer';
+import { CopyPrompt, withTransition } from './components/CardPieces';
+import { CardReader } from './components/CardReader';
+import { CardWall } from './components/CardWall';
 import { DreamModal } from './components/DreamModal';
 import { GitHistoryDrawer } from './components/GitHistoryDrawer';
 import { ImportPackDialog } from './components/ImportPackDialog';
@@ -29,6 +36,17 @@ import { SvgEditorModal } from './components/SvgEditorModal';
 import { WikiDirModal } from './components/WikiDirModal';
 import type { DreamStatus, TreeNode, WikiDocument, WikiStats } from './types';
 import { PACK_EXTENSION, type PackSummary } from '../shared/notePack';
+import {
+  buildWall,
+  cardFromHash,
+  cardHash,
+  collectCards,
+  countTags,
+  splitSlugs,
+  titlesOf,
+  withoutCards,
+  type CardNode,
+} from './utils/cards';
 import { confirmDiscard } from './utils/confirm';
 import {
   replaceMermaidBlock,
@@ -58,16 +76,14 @@ function slugifyTitle(title: string): string {
   return slug || `note-${Date.now().toString(36)}`;
 }
 
-function findFirstDoc(nodes: TreeNode[]): string | null {
-  for (const n of nodes) {
-    if (n.type === 'file') return n.path;
-    if (n.children) {
-      const found = findFirstDoc(n.children);
-      if (found) return found;
-    }
-  }
-  return null;
+/** Notes in the tree that are read as pages: not cards, not phenomena, not the index. */
+function listLongNotes(nodes: TreeNode[]): TreeNode[] {
+  return nodes.flatMap((n) =>
+    n.type === 'folder' ? listLongNotes(n.children ?? []) : n.card || isPhenomenon(n) || n.path === '_index.md' ? [] : [n],
+  );
 }
+
+const elementOf = (cardPath: string) => document.querySelector<HTMLElement>(`[data-card="${CSS.escape(cardPath)}"]`);
 
 export const App: React.FC = () => {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -78,8 +94,16 @@ export const App: React.FC = () => {
   const [stats, setStats] = useState<WikiStats | null>(null);
   const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null);
   const [activePath, setActivePath] = useState<string>('');
-  // 'atlas' = the gallery of training-phenomenon entries; 'doc' = one note
-  const [view, setView] = useState<'doc' | 'atlas'>('doc');
+  // 'cards' = the wall, where the app opens; 'atlas' = the gallery of training-phenomenon entries;
+  // 'doc' = one note read as a page
+  const [view, setView] = useState<'cards' | 'doc' | 'atlas'>('cards');
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  // The address says which card is open (#/card/…), so a reload or the Back button knows too
+  const [hash, setHash] = useState(() => window.location.hash);
+  const [cardTag, setCardTag] = useState<string | null>(null);
+  const [composer, setComposer] = useState<{ card?: CardNode; file?: File } | null>(null);
+  const [composerDirty, setComposerDirty] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<WikiDocument | null>(null);
@@ -104,17 +128,19 @@ export const App: React.FC = () => {
   const [assetVersion, setAssetVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
-  // Hiding the sidebar leaves the whole window to the note; the choice is remembered
+  // Hiding the sidebar leaves the whole window to the cards; the choice is remembered, and a
+  // window with no room for both starts without it
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
-    () => localStorage.getItem('mdtool-sidebar') === 'collapsed',
+    () => localStorage.getItem('mdtool-sidebar') === 'collapsed' || window.innerWidth < 720,
   );
-  const toggleSidebar = useCallback(() => setSidebarCollapsed((was) => !was), []);
-  useEffect(() => {
-    localStorage.setItem('mdtool-sidebar', sidebarCollapsed ? 'collapsed' : 'open');
+  const toggleSidebar = useCallback(() => {
+    localStorage.setItem('mdtool-sidebar', sidebarCollapsed ? 'open' : 'collapsed');
+    setSidebarCollapsed(!sidebarCollapsed);
   }, [sidebarCollapsed]);
   // A received note pack being previewed (held outside the wiki until the user decides)
   const [incomingPack, setIncomingPack] = useState<PackSummary | null>(null);
-  const [packDragOver, setPackDragOver] = useState(false);
+  // What is being dragged over the window: a shared pack, or a video or picture for a card
+  const [dragOver, setDragOver] = useState<'pack' | 'media' | null>(null);
 
   // True while the editor holds changes that have not been saved
   const [editorDirty, setEditorDirty] = useState(false);
@@ -129,7 +155,7 @@ export const App: React.FC = () => {
   const editBaseVersionRef = useRef<string | undefined>(undefined);
   const hasUnsavedEdits = isEditing && editorDirty;
   const unsavedRef = useRef(false);
-  unsavedRef.current = hasUnsavedEdits || whiteboard !== null;
+  unsavedRef.current = hasUnsavedEdits || whiteboard !== null || composerDirty;
 
   useEffect(() => {
     activePathRef.current = activePath;
@@ -176,11 +202,7 @@ export const App: React.FC = () => {
     setTree(res.tree);
     setStats(res.stats);
     setSlugMap(res.slugMap || {});
-    setActivePath((prev) => {
-      const target = keepPath || prev;
-      if (target) return target;
-      return findFirstDoc(res.tree) || '_index.md';
-    });
+    if (keepPath) setActivePath(keepPath);
     void loadDreamStatus();
   }, [loadDreamStatus]);
 
@@ -213,27 +235,178 @@ export const App: React.FC = () => {
     }
   }, [activePath, loadDoc]);
 
-  /** Navigate to another note, asking first if that would discard unsaved edits. */
-  const openDoc = useCallback((targetPath: string) => {
-    if (!targetPath) return;
-    if (isEditingRef.current) {
-      if (targetPath === activePathRef.current) return;
-      if (!confirmDiscard(unsavedRef.current)) return;
-      setIsEditing(false);
-    }
-    setView('doc');
-    setActivePath(targetPath);
+  const cards = useMemo(() => collectCards(tree), [tree]);
+  const titles = useMemo(() => titlesOf(tree), [tree]);
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
+  const wall = useMemo(() => buildWall(cards), [cards]);
+  // A set stays whole: it is shown when any of its cards carries the tag
+  const shownWall = useMemo(
+    () => (cardTag ? wall.filter((item) => item.cards.some((c) => c.tags?.includes(cardTag))) : wall),
+    [wall, cardTag],
+  );
+  const tagCounts = useMemo(() => countTags(cards), [cards]);
+  const longTree = useMemo(() => withoutCards(tree), [tree]);
+  const longNotes = useMemo(() => listLongNotes(tree), [tree]);
+  const toSplit = useMemo(() => {
+    const done = splitSlugs(cards);
+    // The guide older versions put into every new wiki is not the reader's own note
+    return longNotes.filter((note) => !done.has(note.slug ?? '') && note.path !== 'topics/getting-started.md');
+  }, [cards, longNotes]);
+  const openCard = useMemo(() => cardFromHash(hash, cards), [hash, cards]);
+  const openCardRef = useRef(openCard);
+  openCardRef.current = openCard;
+  // What the arrow keys go through: the wall as filtered, or all of it for a card found elsewhere
+  const reach = useMemo(() => {
+    const order = shownWall.flatMap((item) => item.cards);
+    return openCard && !order.some((c) => c.path === openCard.path) ? wall.flatMap((item) => item.cards) : order;
+  }, [shownWall, wall, openCard]);
+
+  useEffect(() => {
+    if (cardTag && !tagCounts.some(([tag]) => tag === cardTag)) setCardTag(null);
+  }, [cardTag, tagCounts]);
+
+  useEffect(() => {
+    const follow = () => setHash(window.location.hash);
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
   }, []);
+
+  useEffect(() => {
+    document.title = openCard ? `${openCard.title} · MDTool` : 'MDTool · 本地 AI 技术知识库';
+  }, [openCard]);
+
+  /** Open a card: it grows from where it stands on the wall into the room it is read in. */
+  const showCard = useCallback((cardPath: string) => {
+    if (openCardRef.current) {
+      window.history.replaceState(window.history.state, '', cardHash(cardPath));
+      setHash(window.location.hash);
+      return;
+    }
+    const el = viewRef.current === 'cards' ? elementOf(cardPath) : null;
+    el?.setAttribute('data-morph', '');
+    withTransition(() => {
+      el?.removeAttribute('data-morph');
+      window.history.pushState({ card: true }, '', cardHash(cardPath));
+      setHash(window.location.hash);
+    });
+  }, []);
+
+  const closeCard = useCallback(() => {
+    const was = openCardRef.current;
+    let el: HTMLElement | null = null;
+    withTransition(
+      () => setHash(''),
+      () => {
+        el = was ? elementOf(was.path) : null;
+        el?.scrollIntoView({ block: 'nearest' });
+        el?.setAttribute('data-morph', '');
+      },
+      () => {
+        el?.removeAttribute('data-morph');
+        (el?.matches('a') ? el : el?.querySelector<HTMLElement>('a'))?.focus({ preventScroll: true });
+        // Opened from here: step back, so the Back button does not bring it up again
+        if ((window.history.state as { card?: boolean } | null)?.card) window.history.back();
+        else window.history.replaceState(null, '', window.location.pathname);
+      },
+    );
+  }, []);
+
+  /** Leave whatever is being edited, asking first when that would lose something. */
+  const leaveEditor = useCallback((): boolean => {
+    if (!isEditingRef.current) return true;
+    if (!confirmDiscard(unsavedRef.current)) return false;
+    setIsEditing(false);
+    return true;
+  }, []);
+
+  /** Go to a note: a card opens in its room (unless its Markdown is asked for), the rest as a page. */
+  const openDoc = useCallback(
+    (targetPath: string, options: { asPage?: boolean } = {}) => {
+      if (!targetPath) return;
+      if (isEditingRef.current && targetPath === activePathRef.current) return;
+      if (!leaveEditor()) return;
+      if (!options.asPage && cardsRef.current.some((c) => c.path === targetPath)) {
+        showCard(targetPath);
+        return;
+      }
+      if (openCardRef.current) {
+        window.history.pushState(null, '', window.location.pathname);
+        setHash('');
+      }
+      setView('doc');
+      setActivePath(targetPath);
+    },
+    [leaveEditor, showCard],
+  );
 
   const phenomenaCount = useMemo(() => collectPhenomena(tree).length, [tree]);
 
-  const openAtlas = () => {
-    if (isEditing) {
-      if (!confirmDiscard(hasUnsavedEdits)) return;
-      setIsEditing(false);
-      if (doc) void loadDoc(doc.path);
+  const goTo = (next: 'cards' | 'atlas') => {
+    if (!leaveEditor()) return;
+    setView(next);
+  };
+
+  /** Write a card: a new one, one that starts from a dropped file, or a change to one that exists. */
+  const compose = useCallback(
+    (start: { card?: CardNode; file?: File } = {}) => {
+      const problem = start.file && mediaProblem(start.file);
+      if (problem) {
+        notify(problem);
+        return;
+      }
+      if (!leaveEditor()) return;
+      withTransition(() => setComposer(start));
+    },
+    [leaveEditor, notify],
+  );
+
+  const closeComposer = useCallback(() => {
+    if (!confirmDiscard(unsavedRef.current)) return;
+    withTransition(() => setComposer(null));
+  }, []);
+
+  const handleCardSaved = async (saved: WikiDocument, commit?: string) => {
+    lastSelfWriteRef.current = Date.now();
+    await loadTree();
+    if (viewRef.current === 'doc') void loadDoc(activePathRef.current);
+    else setView('cards');
+    setComposerDirty(false);
+    withTransition(() => {
+      setComposer(null);
+      const opened = Boolean(openCardRef.current);
+      window.history[opened ? 'replaceState' : 'pushState'](opened ? window.history.state : { card: true }, '', cardHash(saved.path));
+      setHash(window.location.hash);
+    });
+    notify(commit ? `已存成卡片，并提交 Git (${commit})` : '已存成卡片');
+  };
+
+  const handleDeleteCard = async (card: CardNode) => {
+    if (!window.confirm(`确定删除「${card.title}」吗？（Git 历史中仍保留记录，短片和图片文件会留在 assets/ 里）`)) return;
+    lastSelfWriteRef.current = Date.now();
+    try {
+      await api.deleteDocument(card.path);
+      closeCard();
+      await loadTree();
+      notify('已删除这张卡片');
+    } catch (err) {
+      notify(`删除失败：${(err as Error).message}`);
     }
-    setView('atlas');
+  };
+
+  const handleAddExamples = async () => {
+    lastSelfWriteRef.current = Date.now();
+    try {
+      const res = await api.addStarterCards();
+      withTransition(() => {
+        setTree(res.tree);
+        setStats(res.stats);
+        setSlugMap(res.slugMap);
+      });
+      notify(res.added.length > 0 ? `已放入 ${res.added.length} 张示例卡片` : '示例卡片都已经在知识库里了');
+    } catch (err) {
+      notify(`没有放进去：${(err as Error).message}`);
+    }
   };
 
   const openNewDoc = (folder: string) => {
@@ -315,7 +488,7 @@ export const App: React.FC = () => {
       const currentPath = activePathRef.current;
       void loadTree(currentPath);
       const editing = isEditingRef.current;
-      if (currentPath && !editing) {
+      if (currentPath && !editing && viewRef.current === 'doc') {
         void loadDoc(currentPath);
       }
       setAssetVersion((v) => v + 1);
@@ -619,34 +792,41 @@ source: 手动创建
     [notify],
   );
 
-  // Dropping a .mdpack anywhere outside the editor opens its preview. Image drops, and anything
-  // dropped on the editor, are left to the browser exactly as before.
+  // A .mdpack dropped anywhere outside the editor opens its preview; a video or picture starts a
+  // card with it (or gives the open card the picture it lacks). Drops on the editor, and on a
+  // dialog, stay with them.
+  const roomOpen = Boolean(openCard) || composer !== null;
+  const composeFrom = useCallback(
+    (file: File) => {
+      const card = openCardRef.current;
+      compose(card && !card.card.media ? { card, file } : { file });
+    },
+    [compose],
+  );
   useEffect(() => {
-    const inEditor = (target: EventTarget | null) =>
-      target instanceof Element && target.closest('.editor-layout') !== null;
-    const carriesNonImageFile = (e: DragEvent) =>
-      Array.from(e.dataTransfer?.items ?? []).some((it) => it.kind === 'file' && !it.type.startsWith('image/'));
+    const isElsewhere = (target: EventTarget | null) =>
+      target instanceof Element && target.closest('.editor-layout, .modal-backdrop, .drawer-backdrop, .excalidraw-backdrop') !== null;
+    const isMedia = (type: string) => /^(video|image)\//.test(type);
     const onDragOver = (e: DragEvent) => {
-      if (inEditor(e.target) || !carriesNonImageFile(e)) return;
+      const items = Array.from(e.dataTransfer?.items ?? []).filter((it) => it.kind === 'file');
+      if (isElsewhere(e.target) || items.length === 0) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-      setPackDragOver(true);
+      setDragOver(items.some((it) => isMedia(it.type)) ? 'media' : 'pack');
     };
     const onDragLeave = (e: DragEvent) => {
-      if (!e.relatedTarget) setPackDragOver(false);
+      if (!e.relatedTarget) setDragOver(null);
     };
     const onDrop = (e: DragEvent) => {
-      setPackDragOver(false);
-      if (inEditor(e.target)) return;
+      setDragOver(null);
       const files = Array.from(e.dataTransfer?.files ?? []);
+      if (isElsewhere(e.target) || files.length === 0) return;
+      e.preventDefault();
       const pack = files.find((f) => f.name.toLowerCase().endsWith(PACK_EXTENSION));
-      if (pack) {
-        e.preventDefault();
-        void handleImportPack(pack);
-      } else if (files.some((f) => !f.type.startsWith('image/'))) {
-        e.preventDefault();
-        notify(`只能导入 ${PACK_EXTENSION} 分享文件`);
-      }
+      const media = files.find((f) => isMedia(f.type));
+      if (pack) void handleImportPack(pack);
+      else if (media) composeFrom(media);
+      else notify(`能放进来的是视频、图片，或 ${PACK_EXTENSION} 分享文件`);
     };
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('dragleave', onDragLeave);
@@ -656,7 +836,19 @@ source: 手动创建
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [handleImportPack, notify]);
+  }, [composeFrom, handleImportPack, notify]);
+
+  // A screenshot pasted on the wall starts a card
+  useEffect(() => {
+    if (view !== 'cards' || roomOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return;
+      const file = Array.from(e.clipboardData?.files ?? []).find((f) => /^(video|image)\//.test(f.type));
+      if (file) compose({ file });
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [view, roomOpen, compose]);
 
   const handleDeleteDoc = async () => {
     if (!doc || doc.path === '_index.md') return;
@@ -665,312 +857,406 @@ source: 手动创建
       await api.deleteDocument(doc.path);
       notify(`已删除 ${doc.path}`);
       setDoc(null);
-      await loadTree('_index.md');
+      setActivePath('');
+      setView('cards');
+      await loadTree();
     } catch (err) {
       notify(`删除失败：${(err as Error).message}`);
     }
   };
 
+  // The note that history and sharing are about: the open card, or the page being read
+  const subject = openCard?.path ?? doc?.path;
+  const shareCard = cards.find((c) => c.path === subject);
+
   return (
     <div className="app-shell">
-      <Sidebar
-        tree={tree}
-        stats={stats}
-        dreamStatus={dreamStatus}
-        activePath={activePath}
-        phenomenaCount={phenomenaCount}
-        atlasActive={view === 'atlas'}
-        onOpenAtlas={openAtlas}
-        onSelect={openDoc}
-        onOpenSearch={() => {
-          setSearchInitialTag(undefined);
-          setSearchOpen(true);
-        }}
-        onNewDoc={() => openNewDoc('topics/')}
-        onImportPack={(file) => void handleImportPack(file)}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={toggleSidebar}
-        onRefresh={() => {
-          void loadTree(activePath);
-          // While editing, keep the editor's base version: saving will detect outside changes
-          if (activePath && !isEditing) void loadDoc(activePath);
-          notify('已刷新本地知识库');
-        }}
-        onOpenDirSettings={() => {
-          if (confirmDiscard(hasUnsavedEdits)) setDirSettingsOpen(true);
-        }}
-        onOpenDream={() => {
-          void loadDreamStatus();
-          setDreamOpen(true);
-        }}
-      />
+      <div className="app-behind" inert={roomOpen}>
+        <Sidebar
+          tree={tree}
+          longTree={longTree}
+          longCount={longNotes.length}
+          stats={stats}
+          dreamStatus={dreamStatus}
+          activePath={activePath}
+          view={view}
+          cardCount={cards.length}
+          phenomenaCount={phenomenaCount}
+          onOpenCards={() => goTo('cards')}
+          onOpenAtlas={() => goTo('atlas')}
+          onNewCard={() => compose()}
+          onSelect={openDoc}
+          onOpenSearch={() => {
+            setSearchInitialTag(undefined);
+            setSearchOpen(true);
+          }}
+          onNewDoc={() => openNewDoc('topics/')}
+          onImportPack={(file) => void handleImportPack(file)}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={toggleSidebar}
+          onRefresh={() => {
+            void loadTree(activePath);
+            // While editing, keep the editor's base version: saving will detect outside changes
+            if (activePath && !isEditing && view === 'doc') void loadDoc(activePath);
+            notify('已刷新本地知识库');
+          }}
+          onOpenDirSettings={() => {
+            if (confirmDiscard(hasUnsavedEdits)) setDirSettingsOpen(true);
+          }}
+          onOpenDream={() => {
+            void loadDreamStatus();
+            setDreamOpen(true);
+          }}
+        />
 
-      <div className="main-area">
-        <header className="topbar">
-          <div className="topbar-left">
-            {sidebarCollapsed && (
-              <button
-                className="btn btn-ghost btn-sm sidebar-reopen"
-                onClick={toggleSidebar}
-                title={`展开侧栏（${SIDEBAR_SHORTCUT}）`}
-                aria-label="展开侧栏"
-              >
-                <PanelLeftOpen size={15} />
-              </button>
-            )}
-            <span className="breadcrumb">
-              {view === 'atlas' ? '训练现象' : doc?.path || activePath || '未选择文档'}
-            </span>
-          </div>
-
-          <div className="topbar-actions">
-            {view === 'doc' && doc && !isEditing && (
-              <>
-                <button className="btn" onClick={() => setHistoryOpen(true)}>
-                  <History size={14} />
-                  <span>更新记录</span>
+        <div className="main-area">
+          <header className="topbar">
+            <div className="topbar-left">
+              {sidebarCollapsed && (
+                <button
+                  className="btn btn-ghost btn-sm sidebar-reopen"
+                  onClick={toggleSidebar}
+                  title={`展开侧栏（${SIDEBAR_SHORTCUT}）`}
+                  aria-label="展开侧栏"
+                >
+                  <PanelLeftOpen size={15} />
                 </button>
-                <div className="menu-wrap" ref={moreRef}>
-                  <button
-                    className="btn"
-                    aria-haspopup="menu"
-                    aria-expanded={moreOpen}
-                    onClick={() => setMoreOpen((v) => !v)}
-                    title="画白板、复制正文、导出 Word、删除"
-                  >
-                    <MoreHorizontal size={14} />
-                    <span>{exporting ? '正在导出…' : '更多'}</span>
+              )}
+              {view === 'cards' && tagCounts.length > 0 ? (
+                <nav className="wall-tags" aria-label="按标签筛选卡片">
+                  {([[null, cards.length], ...tagCounts] as Array<[string | null, number]>).map(([tag, count]) => (
+                    <button
+                      key={tag ?? ''}
+                      type="button"
+                      aria-pressed={cardTag === tag}
+                      onClick={() => withTransition(() => setCardTag(tag))}
+                    >
+                      <span>{tag ?? '全部'}</span>
+                      <small>{count}</small>
+                    </button>
+                  ))}
+                </nav>
+              ) : (
+                <span className="breadcrumb">
+                  {view === 'cards' ? '卡片墙' : view === 'atlas' ? '训练现象' : doc?.path || activePath || '未选择文档'}
+                </span>
+              )}
+            </div>
+
+            <div className="topbar-actions">
+              {view === 'cards' && sidebarCollapsed && (
+                <button className="btn btn-primary" onClick={() => compose()}>
+                  <Plus size={14} />
+                  <span>新卡片</span>
+                </button>
+              )}
+              {view === 'doc' && doc && !isEditing && (
+                <>
+                  {cards.some((c) => c.path === doc.path) ? (
+                    <button className="btn" onClick={() => openDoc(doc.path)}>
+                      <GalleryVerticalEnd size={14} />
+                      <span>看卡片</span>
+                    </button>
+                  ) : (
+                    longNotes.some((n) => n.path === doc.path) && (
+                      <CopyPrompt text={splitPrompt(doc.slug)} label="拆成卡片" />
+                    )
+                  )}
+                  <button className="btn" onClick={() => setHistoryOpen(true)}>
+                    <History size={14} />
+                    <span>更新记录</span>
                   </button>
-                  {moreOpen && (
-                    <div className="menu-pop" role="menu">
-                      <button
-                        role="menuitem"
-                        className="menu-item"
-                        onClick={() => {
-                          setMoreOpen(false);
-                          setWhiteboard({ mode: 'new' });
-                        }}
-                        title="打开 Excalidraw 手绘白板新建一张架构图并插入当前笔记"
-                      >
-                        <PenTool size={14} />
-                        <span>画白板</span>
-                      </button>
-                      <button
-                        role="menuitem"
-                        className="menu-item"
-                        onClick={() => {
-                          setMoreOpen(false);
-                          void handleCopyMarkdown();
-                        }}
-                        title="复制不含 Frontmatter 的干净 Markdown 正文，方便粘贴到飞书/钉钉/Wiki"
-                      >
-                        <Copy size={14} />
-                        <span>复制 Markdown 正文</span>
-                      </button>
-                      {doc.path.startsWith('topics/') && (
+                  <div className="menu-wrap" ref={moreRef}>
+                    <button
+                      className="btn"
+                      aria-haspopup="menu"
+                      aria-expanded={moreOpen}
+                      onClick={() => setMoreOpen((v) => !v)}
+                      title="画白板、复制正文、导出 Word、删除"
+                    >
+                      <MoreHorizontal size={14} />
+                      <span>{exporting ? '正在导出…' : '更多'}</span>
+                    </button>
+                    {moreOpen && (
+                      <div className="menu-pop" role="menu">
                         <button
                           role="menuitem"
                           className="menu-item"
                           onClick={() => {
                             setMoreOpen(false);
-                            setShareOpen(true);
+                            setWhiteboard({ mode: 'new' });
                           }}
-                          title="把这篇笔记连同它的图片和动画做成一个 .mdpack 文件，发给同样在用 MDTool 的人"
+                          title="打开 Excalidraw 手绘白板新建一张架构图并插入当前笔记"
                         >
-                          <Share2 size={14} />
-                          <span>分享这篇笔记</span>
+                          <PenTool size={14} />
+                          <span>画白板</span>
                         </button>
-                      )}
-                      <button
-                        role="menuitem"
-                        className="menu-item"
-                        disabled={exporting}
-                        onClick={() => {
-                          setMoreOpen(false);
-                          void handleExportDocx();
-                        }}
-                        title="导出排版整洁的 .docx，自动嵌入矢量 SVG/PNG 图表与本地截图"
-                      >
-                        <FileDown size={14} />
-                        <span>导出 Word</span>
-                      </button>
-                      {doc.path !== '_index.md' && (
-                        <>
-                          <div className="menu-sep" />
+                        <button
+                          role="menuitem"
+                          className="menu-item"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            void handleCopyMarkdown();
+                          }}
+                          title="复制不含 Frontmatter 的干净 Markdown 正文，方便粘贴到飞书/钉钉/Wiki"
+                        >
+                          <Copy size={14} />
+                          <span>复制 Markdown 正文</span>
+                        </button>
+                        {doc.path.startsWith('topics/') && (
                           <button
                             role="menuitem"
-                            className="menu-item is-danger"
+                            className="menu-item"
                             onClick={() => {
                               setMoreOpen(false);
-                              void handleDeleteDoc();
+                              setShareOpen(true);
                             }}
+                            title="把这篇笔记连同它的图片和动画做成一个 .mdpack 文件，发给同样在用 MDTool 的人"
                           >
-                            <Trash2 size={14} />
-                            <span>删除这篇笔记</span>
+                            <Share2 size={14} />
+                            <span>分享这篇笔记</span>
                           </button>
-                        </>
-                      )}
+                        )}
+                        <button
+                          role="menuitem"
+                          className="menu-item"
+                          disabled={exporting}
+                          onClick={() => {
+                            setMoreOpen(false);
+                            void handleExportDocx();
+                          }}
+                          title="导出排版整洁的 .docx，自动嵌入矢量 SVG/PNG 图表与本地截图"
+                        >
+                          <FileDown size={14} />
+                          <span>导出 Word</span>
+                        </button>
+                        {doc.path !== '_index.md' && (
+                          <>
+                            <div className="menu-sep" />
+                            <button
+                              role="menuitem"
+                              className="menu-item is-danger"
+                              onClick={() => {
+                                setMoreOpen(false);
+                                void handleDeleteDoc();
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              <span>删除这篇笔记</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <button className="btn btn-primary" onClick={startEditing}>
+                    <Pencil size={14} />
+                    <span>编辑</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                className="btn btn-ghost"
+                onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+                title="切换浅色/深色主题"
+              >
+                {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+              </button>
+            </div>
+          </header>
+
+          {incomingPack && !isEditing ? (
+            // Nothing renders behind the preview of a received pack: a note's inline SVG may carry
+            // <style> or fixed positioning that would otherwise restyle the save / don't-save buttons.
+            <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
+              正在预览收到的分享…
+            </div>
+          ) : view === 'cards' ? (
+            stats && (
+              <CardWall
+                items={shownWall}
+                toSplit={cardTag ? [] : toSplit}
+                current={openCard?.path ?? null}
+                onOpen={showCard}
+                onCompose={(file) => compose({ file })}
+                onAddExamples={handleAddExamples}
+                onOpenDoc={openDoc}
+              />
+            )
+          ) : view === 'atlas' ? (
+            <Atlas
+              tree={tree}
+              theme={theme}
+              slugMap={slugMap}
+              assetVersion={assetVersion}
+              onOpenDoc={openDoc}
+              onNewPhenomenon={() => openNewDoc(PHENOMENA_DIR)}
+            />
+          ) : loadingDoc && !doc ? (
+            <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
+              正在加载笔记...
+            </div>
+          ) : doc && isEditing ? (
+            <MarkdownEditor
+              key={doc.path}
+              docPath={doc.path}
+              initialContent={doc.content}
+              theme={theme}
+              slugMap={slugMap}
+              saving={saving}
+              onSave={handleSaveDoc}
+              onCancel={stopEditing}
+              onNotify={notify}
+              onDirtyChange={setEditorDirty}
+            />
+          ) : doc ? (
+            <main className="content-scroll">
+              <div className="article-with-toc">
+                <div className="article-container">
+                  <MarkdownRenderer
+                    content={doc.content}
+                    docPath={doc.path}
+                    theme={theme}
+                    slugMap={slugMap}
+                    backlinks={doc.backlinks}
+                    assetVersion={assetVersion}
+                    onNavigateDoc={openDoc}
+                    onHeadings={setTocHeadings}
+                    onClickTag={(tag) => {
+                      setSearchInitialTag(tag);
+                      setSearchOpen(true);
+                    }}
+                    onEditMermaid={(index, code) => setMermaidEdit({ index, code })}
+                    onOpenMermaidWhiteboard={(blockIndex, code) =>
+                      setWhiteboard({ mode: 'mermaid', blockIndex, code })
+                    }
+                    onEditSvg={(index, code) => setSvgEdit({ index, code })}
+                    onEditExcalidrawAsset={(assetRelPath, assetUrl) =>
+                      setWhiteboard({ mode: 'edit-svg', assetRelPath, assetUrl })
+                    }
+                    onRestoreMermaidFromWhiteboard={(rawSrc, originMermaid) =>
+                      void handleRestoreMermaid(rawSrc, originMermaid)
+                    }
+                  />
+                </div>
+
+                <aside className="toc-sidebar" aria-label="笔记信息与目录">
+                  {(doc.frontmatter.updated || doc.frontmatter.source) && (
+                    <div className="margin-block">
+                      <div className="toc-header">这篇笔记</div>
+                      {doc.frontmatter.updated && <span>更新于 {doc.frontmatter.updated}</span>}
+                      {doc.frontmatter.source && <span>来自 {doc.frontmatter.source}</span>}
                     </div>
                   )}
-                </div>
-                <button className="btn btn-primary" onClick={startEditing}>
-                  <Pencil size={14} />
-                  <span>编辑</span>
-                </button>
-              </>
-            )}
-
-            <button
-              className="btn btn-ghost"
-              onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
-              title="切换浅色/深色主题"
-            >
-              {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
-            </button>
-          </div>
-        </header>
-
-        {incomingPack && !isEditing ? (
-          // Nothing renders behind the preview of a received pack: a note's inline SVG may carry
-          // <style> or fixed positioning that would otherwise restyle the save / don't-save buttons.
-          <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
-            正在预览收到的分享…
-          </div>
-        ) : view === 'atlas' ? (
-          <Atlas
-            tree={tree}
-            theme={theme}
-            slugMap={slugMap}
-            assetVersion={assetVersion}
-            onOpenDoc={openDoc}
-            onNewPhenomenon={() => openNewDoc(PHENOMENA_DIR)}
-          />
-        ) : loadingDoc && !doc ? (
-          <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
-            正在加载笔记...
-          </div>
-        ) : doc && isEditing ? (
-          <MarkdownEditor
-            key={doc.path}
-            docPath={doc.path}
-            initialContent={doc.content}
-            theme={theme}
-            slugMap={slugMap}
-            saving={saving}
-            onSave={handleSaveDoc}
-            onCancel={stopEditing}
-            onNotify={notify}
-            onDirtyChange={setEditorDirty}
-          />
-        ) : doc ? (
-          <main className="content-scroll">
-            <div className="article-with-toc">
-              <div className="article-container">
-                <MarkdownRenderer
-                  content={doc.content}
-                  docPath={doc.path}
-                  theme={theme}
-                  slugMap={slugMap}
-                  backlinks={doc.backlinks}
-                  assetVersion={assetVersion}
-                  onNavigateDoc={openDoc}
-                  onHeadings={setTocHeadings}
-                  onClickTag={(tag) => {
-                    setSearchInitialTag(tag);
-                    setSearchOpen(true);
-                  }}
-                  onEditMermaid={(index, code) => setMermaidEdit({ index, code })}
-                  onOpenMermaidWhiteboard={(blockIndex, code) =>
-                    setWhiteboard({ mode: 'mermaid', blockIndex, code })
-                  }
-                  onEditSvg={(index, code) => setSvgEdit({ index, code })}
-                  onEditExcalidrawAsset={(assetRelPath, assetUrl) =>
-                    setWhiteboard({ mode: 'edit-svg', assetRelPath, assetUrl })
-                  }
-                  onRestoreMermaidFromWhiteboard={(rawSrc, originMermaid) =>
-                    void handleRestoreMermaid(rawSrc, originMermaid)
-                  }
-                />
-              </div>
-
-              <aside className="toc-sidebar" aria-label="笔记信息与目录">
-                {(doc.frontmatter.updated || doc.frontmatter.source) && (
-                  <div className="margin-block">
-                    <div className="toc-header">这篇笔记</div>
-                    {doc.frontmatter.updated && <span>更新于 {doc.frontmatter.updated}</span>}
-                    {doc.frontmatter.source && <span>来自 {doc.frontmatter.source}</span>}
-                  </div>
-                )}
-                {doc.frontmatter.tags && doc.frontmatter.tags.length > 0 && (
-                  <div className="margin-block">
-                    <div className="toc-header">标签</div>
-                    {doc.frontmatter.tags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className="margin-link"
-                        title={`按标签 #${tag} 筛选笔记`}
-                        onClick={() => {
-                          setSearchInitialTag(tag);
-                          setSearchOpen(true);
-                        }}
-                      >
-                        {tag}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {tocHeadings.length > 0 && (
-                  <div className="margin-block">
-                    <div className="toc-header">本页目录</div>
-                    <nav className="toc-list" aria-label="本页目录">
-                      {tocHeadings.map((h) => (
-                        <a
-                          key={h.id}
-                          href={`#${h.id}`}
-                          className={`toc-link ${h.level === 3 ? 'toc-sub' : ''}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            document
-                              .getElementById(h.id)
-                              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  {doc.frontmatter.tags && doc.frontmatter.tags.length > 0 && (
+                    <div className="margin-block">
+                      <div className="toc-header">标签</div>
+                      {doc.frontmatter.tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          className="margin-link"
+                          title={`按标签 #${tag} 筛选笔记`}
+                          onClick={() => {
+                            setSearchInitialTag(tag);
+                            setSearchOpen(true);
                           }}
                         >
-                          {h.text}
-                        </a>
+                          {tag}
+                        </button>
                       ))}
-                    </nav>
-                  </div>
-                )}
-                {doc.backlinks.length > 0 && (
-                  <div className="margin-block">
-                    <div className="toc-header">引用了本篇</div>
-                    {doc.backlinks.map((item) => (
-                      <button
-                        key={item.path}
-                        type="button"
-                        className="margin-link"
-                        title={item.path}
-                        onClick={() => openDoc(item.path)}
-                      >
-                        {item.title}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </aside>
+                    </div>
+                  )}
+                  {tocHeadings.length > 0 && (
+                    <div className="margin-block">
+                      <div className="toc-header">本页目录</div>
+                      <nav className="toc-list" aria-label="本页目录">
+                        {tocHeadings.map((h) => (
+                          <a
+                            key={h.id}
+                            href={`#${h.id}`}
+                            className={`toc-link ${h.level === 3 ? 'toc-sub' : ''}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              document
+                                .getElementById(h.id)
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                          >
+                            {h.text}
+                          </a>
+                        ))}
+                      </nav>
+                    </div>
+                  )}
+                  {doc.backlinks.length > 0 && (
+                    <div className="margin-block">
+                      <div className="toc-header">引用了本篇</div>
+                      {doc.backlinks.map((item) => (
+                        <button
+                          key={item.path}
+                          type="button"
+                          className="margin-link"
+                          title={item.path}
+                          onClick={() => openDoc(item.path)}
+                        >
+                          {item.title}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </aside>
+              </div>
+            </main>
+          ) : (
+            <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
+              这篇笔记打不开了，可能已经被移动或删除。
             </div>
-          </main>
-        ) : (
-          <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
-            请从左侧选择一篇笔记，或在 AI 对话里输入 <code>/wiki</code> 沉淀第一篇笔记。
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {openCard && !composer && !(incomingPack && !isEditing) && (
+        <CardReader
+          card={openCard}
+          cards={reach}
+          theme={theme}
+          slugMap={slugMap}
+          titles={titles}
+          covered={searchOpen || historyOpen || shareOpen || dirSettingsOpen || dreamOpen}
+          onMove={showCard}
+          onClose={closeCard}
+          onEdit={(file) => compose({ card: openCard, file })}
+          onOpenMarkdown={() => openDoc(openCard.path, { asPage: true })}
+          onHistory={() => setHistoryOpen(true)}
+          onShare={() => setShareOpen(true)}
+          onDelete={() => void handleDeleteCard(openCard)}
+          onOpenDoc={openDoc}
+          onClickTag={(tag) => {
+            setView('cards');
+            setCardTag(tag);
+            closeCard();
+          }}
+        />
+      )}
+
+      {composer && (
+        <CardComposer
+          card={composer.card}
+          file={composer.file}
+          cards={cards}
+          onSaved={(saved, commit) => void handleCardSaved(saved, commit)}
+          onClose={closeComposer}
+          onDirtyChange={setComposerDirty}
+          onNotify={notify}
+        />
+      )}
 
       {searchOpen && (
         <SearchModal
           initialTag={searchInitialTag}
+          cards={cards}
           onSelect={openDoc}
           onClose={() => {
             setSearchOpen(false);
@@ -979,12 +1265,12 @@ source: 手动创建
         />
       )}
 
-      {historyOpen && doc && (
+      {historyOpen && subject && (
         <GitHistoryDrawer
-          docPath={doc.path}
+          docPath={subject}
           onRestored={() => {
-            void loadTree(doc.path);
-            void loadDoc(doc.path);
+            void loadTree();
+            if (!openCard) void loadDoc(subject);
           }}
           onClose={() => setHistoryOpen(false)}
           onNotify={notify}
@@ -1102,11 +1388,11 @@ source: 手动创建
             setTree(res.tree);
             setStats(res.stats);
             setSlugMap(res.slugMap || {});
-            const nextDoc = findFirstDoc(res.tree) || '_index.md';
             setIsEditing(false);
             setDoc(null);
-            setActivePath(nextDoc);
-            void loadDoc(nextDoc);
+            setActivePath('');
+            setCardTag(null);
+            setView('cards');
             const skillCount = res.syncedSkills.length;
             notify(
               `已切换到 ${res.wikiDir}${skillCount > 0 ? `（并同步了 ${skillCount} 处 /wiki Skill）` : ''}`,
@@ -1144,8 +1430,20 @@ source: 手动创建
         />
       )}
 
-      {shareOpen && doc && (
-        <ShareDialog docPath={doc.path} onClose={() => setShareOpen(false)} onNotify={notify} />
+      {shareOpen && subject && (
+        <ShareDialog
+          docPath={subject}
+          card={
+            shareCard && {
+              set: shareCard.card.set,
+              mates: cards
+                .filter((c) => shareCard.card.set && c.card.set === shareCard.card.set && c.path !== shareCard.path)
+                .map((c) => c.path),
+            }
+          }
+          onClose={() => setShareOpen(false)}
+          onNotify={notify}
+        />
       )}
 
       {incomingPack && (
@@ -1164,6 +1462,7 @@ source: 手动创建
             setTree(res.tree);
             setStats(res.stats);
             setSlugMap(res.slugMap || {});
+            cardsRef.current = collectCards(res.tree);
             const first = res.notes[0]?.savePath;
             if (first) openDoc(first);
             notify(
@@ -1175,9 +1474,15 @@ source: 手动创建
         />
       )}
 
-      {packDragOver && (
+      {dragOver && (
         <div className="pack-drop-overlay" aria-hidden="true">
-          <span>松开即可预览这个分享文件（{PACK_EXTENSION}），确认前不会写入知识库</span>
+          <span>
+            {dragOver === 'pack'
+              ? `松开即可预览这个分享文件（${PACK_EXTENSION}），确认前不会写入知识库`
+              : openCard && !openCard.card.media
+                ? '松开，把它放到这张卡片上'
+                : '松开，用它写一张卡片'}
+          </span>
         </div>
       )}
 

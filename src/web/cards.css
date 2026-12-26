@@ -1,0 +1,1376 @@
+/* =====================================================================
+   Cards. Each one is a small printed poster: the whole sheet takes the
+   ground of its own film, so words and picture are one surface. Opened,
+   the sheet becomes the room it is read in. Colours come from the film
+   (--ground, --on); a card without one stays paper.
+   ===================================================================== */
+.app-behind {
+  display: contents;
+}
+
+/* The lines of a claim. The type gives way, by a fifth at most, until the longest phrase fits its
+   column. A phrase too long for that (no --longest) wraps evenly, between words (Claim, <wbr>). */
+.card-claim,
+.room-claim {
+  container-type: inline-size;
+}
+
+.claim-lines {
+  display: block;
+  font-size: clamp(0.78em, 100cqi / var(--longest, 1), 1em);
+}
+
+.phrase {
+  display: inline-block;
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* ----- The wall ----- */
+.wall-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 24px 72px;
+}
+
+.wall-frame {
+  max-width: 1880px;
+  margin: 0 auto;
+}
+
+.wall {
+  display: grid;
+  grid-auto-flow: dense;
+}
+
+.wall > .card,
+.wall > .slot {
+  min-height: var(--row);
+}
+
+/* One under the other, the empty places need not be as tall as a card */
+.wall.is-single > .slot {
+  min-height: 0;
+}
+
+.wall.is-single > .slot h2 {
+  margin-top: 28px;
+}
+
+.wall-tags {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-right: 24px;
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.wall-tags button {
+  flex: none;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-family: var(--font-serif);
+  font-size: 16.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wall-tags button:hover,
+.wall-tags button[aria-pressed='true'] {
+  color: var(--text-primary);
+}
+
+.wall-tags button[aria-pressed='true'] span {
+  font-weight: 900;
+  background: linear-gradient(transparent 56%, var(--highlight) 56%);
+}
+
+.wall-tags small {
+  margin-left: 5px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* ----- One card ----- */
+.card,
+.leaf {
+  --ground: var(--bg-elevated);
+  --on: var(--text-primary);
+  background-color: var(--ground);
+  color: var(--on);
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s, opacity 0.35s;
+}
+
+.card.is-tall {
+  grid-row: span 2;
+}
+
+/* Not shown before its colour is known: a card never changes colour in front of the reader */
+.card.is-blank {
+  opacity: 0;
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+.card-link {
+  color: inherit;
+  text-decoration: none;
+  outline: none;
+}
+
+.card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.card:has(.card-link:focus-visible) {
+  outline: 3px solid var(--text-primary);
+  outline-offset: 3px;
+}
+
+.card-claim {
+  display: block;
+  margin: 0;
+  padding: 22px 24px 0;
+  font-family: var(--font-serif);
+  font-size: 23px;
+  font-weight: 900;
+  line-height: 1.38;
+  letter-spacing: 0.01em;
+}
+
+.card-plate {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 10px;
+}
+
+.plate {
+  container-type: size;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* As large as fits, in the picture's own shape: what travels into the room is the picture itself */
+.plate-picture {
+  position: relative;
+  flex: none;
+  width: min(100cqw, 100cqh * var(--ratio));
+  aspect-ratio: var(--ratio);
+}
+
+.plate img,
+.plate video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.plate .is-waiting {
+  opacity: 0;
+}
+
+.plate .is-rolling {
+  transition: opacity 0.18s;
+  background: var(--ground);
+}
+
+/* On paper the picture is a print laid on the card */
+.card.is-paper .card-plate {
+  margin: 16px 14px 14px;
+}
+
+.is-paper > .card-plate > .plate,
+.is-paper > .leaf-page > .plate {
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on) 12%, transparent);
+}
+
+.is-paper > .card-plate > .plate > .plate-picture,
+.is-paper > .leaf-page > .plate > .plate-picture {
+  width: 100%;
+  height: 100%;
+}
+
+.is-paper .plate img,
+.is-paper .plate video {
+  object-fit: cover;
+  object-position: center top;
+}
+
+/* The mark of a film stands where the film sets its words, and gives way to them */
+.card-play {
+  position: absolute;
+  left: 5.8%;
+  bottom: 11%;
+  display: flex;
+  transform: translateY(50%);
+  opacity: 0.75;
+  transition: opacity 0.2s;
+}
+
+.card.is-paper .card-play {
+  left: 10px;
+  bottom: 10px;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--ground);
+  transform: none;
+  opacity: 0.92;
+}
+
+.card-play.is-hidden {
+  opacity: 0;
+}
+
+.card-conflict {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+}
+
+/* A place left open for the film, like an album page waiting for its stamp */
+.card-slot {
+  flex: 1;
+  margin: 16px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.card-slot .btn {
+  position: relative;
+  z-index: 2;
+}
+
+/* ----- A set: a run of cards folded into spines, one of them open ----- */
+.set {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.3s;
+}
+
+.set:hover {
+  box-shadow: var(--shadow-lg);
+}
+
+.leaf {
+  position: relative;
+  flex: none;
+  width: var(--spine);
+  overflow: hidden;
+  text-decoration: none;
+  transition: width 0.52s cubic-bezier(0.22, 0.9, 0.24, 1), background-color 0.3s;
+}
+
+.leaf.is-open {
+  width: var(--page);
+}
+
+.leaf + .leaf::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  width: 1px;
+  background: color-mix(in srgb, var(--on) 14%, transparent);
+}
+
+.leaf:focus-visible {
+  outline: none;
+}
+
+/* Inside the leaf and over its film, since the set clips whatever reaches out of it */
+.leaf:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: 2;
+  border: 3px solid var(--on);
+  border-radius: 4px;
+}
+
+.leaf-spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--spine);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 19px 0 18px;
+  transition: opacity 0.24s 0.2s;
+}
+
+.leaf.is-open .leaf-spine {
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.leaf-number {
+  font-family: var(--font-word);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.leaf-title {
+  min-height: 0;
+  overflow: hidden;
+  font-family: var(--font-serif);
+  font-size: 15.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+
+/* Set at its full width from the start, so that nothing reflows while the leaf opens */
+.leaf-page {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--page);
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.leaf.is-open .leaf-page {
+  opacity: 1;
+  transition: opacity 0.36s 0.14s;
+}
+
+.leaf-set {
+  display: flex;
+  justify-content: space-between;
+  padding: 19px 26px 0;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.leaf-page .card-claim {
+  padding: 8px 26px 0;
+  font-size: 25px;
+}
+
+/* Flush left, the words inside the film stand under the first letter of the claim */
+.leaf-page .plate {
+  flex: 1;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 0;
+  margin-top: 6px;
+}
+
+.leaf.is-paper .plate {
+  margin: 16px 20px 20px;
+}
+
+.leaf-empty {
+  flex: 1;
+  margin: 16px 20px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.set.is-upright {
+  flex-direction: column;
+}
+
+.set.is-upright .leaf {
+  width: 100%;
+  height: var(--spine);
+  transition: height 0.52s cubic-bezier(0.22, 0.9, 0.24, 1);
+}
+
+.set.is-upright .leaf.is-open {
+  height: var(--page);
+}
+
+.set.is-upright .leaf + .leaf::before {
+  inset: 0 0 auto;
+  width: auto;
+  height: 1px;
+}
+
+.set.is-upright .leaf-spine {
+  width: 100%;
+  height: var(--spine);
+  flex-direction: row;
+  padding: 0 24px;
+}
+
+.set.is-upright .leaf-title {
+  writing-mode: horizontal-tb;
+}
+
+.set.is-upright .leaf-page {
+  width: 100%;
+  height: var(--page);
+}
+
+.set.is-upright .leaf-page .card-claim {
+  font-size: 23px;
+}
+
+/* ----- Before the first card ----- */
+.wall-lead {
+  margin: 14px 0 26px;
+  font-family: var(--font-serif);
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 26px 28px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 14.5px;
+  line-height: 1.75;
+  text-align: left;
+}
+
+.slot h2 {
+  margin: auto 0 8px;
+  font-family: var(--font-serif);
+  font-size: 23px;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.slot p {
+  margin: 0;
+}
+
+.slot code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  color: var(--text-primary);
+}
+
+.slot.is-button {
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.slot.is-button:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+}
+
+.wall-notes {
+  max-width: 760px;
+  margin-top: 48px;
+}
+
+.wall-notes h2 {
+  margin: 0 0 12px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 900;
+}
+
+.wall-notes h2 small {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.wall-notes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wall-notes > p {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.wall-notes li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.wall-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-size: 14.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wall-note:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ----- The room: one card with the whole window ----- */
+.room {
+  --ground: var(--bg-app);
+  --on: var(--text-primary);
+  --line: color-mix(in srgb, var(--on) 30%, transparent);
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background-color: var(--ground);
+  color: var(--on);
+  outline: none;
+  view-transition-name: room;
+  transition: background-color 0.5s;
+}
+
+.room.is-paper {
+  background-image: var(--grain);
+}
+
+.room ::selection {
+  background: color-mix(in srgb, var(--on) 30%, transparent);
+}
+
+.room-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  padding: 0 24px 0 56px;
+}
+
+.room-where {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-where span {
+  margin-left: 12px;
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.room-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--on);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.room-tool:hover:not(:disabled),
+.room-tool[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--on) 14%, transparent);
+}
+
+.room-tool:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.room :is(.room-tool, .room-pill, .run-line, .room-by a, .room-meta button):focus-visible {
+  outline: 2px solid var(--on);
+  outline-offset: 2px;
+}
+
+.room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 1.5px solid color-mix(in srgb, var(--on) 45%, transparent);
+  border-radius: 999px;
+  background: none;
+  color: var(--on);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s, border-color 0.18s;
+}
+
+.room-pill:hover:not(:disabled),
+.room-pill.is-solid {
+  background: var(--on);
+  border-color: var(--on);
+  color: var(--ground);
+}
+
+.room-pill.is-solid {
+  margin-left: 8px;
+}
+
+.room-pill:disabled {
+  opacity: 0.6;
+}
+
+.room-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(36px, 5vw, 84px);
+  min-height: 0;
+  padding: 0 56px;
+}
+
+/* Going from one card to the next; a card opened from the wall has its own movement */
+.room-stage.is-moving {
+  animation: room-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes room-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--from, 0) * 36px));
+  }
+}
+
+.room-plate,
+.room-picture {
+  --ratio: 1.7778;
+  /* In a narrow window the picture gives way, so that the words keep a readable width */
+  flex: 0 1 auto;
+  min-width: 0;
+  width: min(60vw, calc((100vh - 170px) * var(--ratio)));
+}
+
+.room-plate {
+  position: relative;
+  display: block;
+  aspect-ratio: var(--ratio);
+  color: inherit;
+  view-transition-name: film;
+}
+
+.room-picture .room-plate {
+  width: 100%;
+}
+
+.room-plate img,
+.room-plate video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+a.room-plate {
+  cursor: zoom-in;
+}
+
+.room.is-paper .room-plate:not(.room-slot) img,
+.room.is-paper .room-plate video {
+  border-radius: 6px;
+  box-shadow: var(--shadow-lg);
+}
+
+/* The cover stands until the film really runs, so there is no empty moment between them */
+.room-plate.is-film video {
+  cursor: pointer;
+  background: var(--ground);
+  transition: opacity 0.2s;
+}
+
+.room-plate.is-waiting video {
+  opacity: 0;
+}
+
+.room-replay,
+.room-sound {
+  position: absolute;
+  bottom: 6px;
+  background: var(--ground);
+  animation: room-in 0.3s;
+}
+
+.room-replay {
+  left: 0;
+}
+
+.room-sound {
+  right: 0;
+}
+
+.room-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  background: none;
+  font-size: 15px;
+  text-align: center;
+}
+
+.room-slot p {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 900;
+}
+
+.room-slot small,
+.room-slot code {
+  font-size: 13.5px;
+  opacity: 0.75;
+}
+
+.room-slot div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.room-slot.is-button {
+  cursor: pointer;
+}
+
+.room-slot.is-button:hover,
+.room-plate.is-over {
+  outline: 3px solid var(--on);
+  outline-offset: 6px;
+  border-radius: 8px;
+}
+
+/* The words. Whatever a note can hold is drawn in the two colours of the room. */
+.room-text {
+  --text-primary: var(--on);
+  --text-secondary: var(--on);
+  --text-muted: color-mix(in srgb, var(--on) 88%, transparent);
+  --accent: var(--on);
+  --border: var(--line);
+  --border-strong: var(--line);
+  --bg-elevated: color-mix(in srgb, var(--on) 9%, transparent);
+  --bg-subtle: color-mix(in srgb, var(--on) 13%, transparent);
+  --bg-code: color-mix(in srgb, var(--on) 11%, transparent);
+  --shadow-card: none;
+  --shadow-sm: none;
+  flex: 1 1 0;
+  min-width: 290px;
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  /* Room for a focus ring, without moving the words off their line */
+  margin-inline: -4px;
+  /* A back longer than the room fades out at its edges instead of being cut off */
+  padding: 32px 4px;
+  mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+
+.room-text.is-turning {
+  animation: room-turn 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes room-turn {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) rotateY(70deg);
+  }
+}
+
+.room-claim {
+  margin: 0 0 22px;
+  font-family: var(--font-serif);
+  font-size: clamp(28px, 2.85vw, 46px);
+  font-weight: 900;
+  line-height: 1.34;
+  letter-spacing: 0.01em;
+}
+
+.room-claim.is-small {
+  margin-bottom: 18px;
+  font-size: 22px;
+}
+
+.room .markdown-body,
+.room-body {
+  font-family: var(--font-sans);
+  font-size: 17.5px;
+  font-weight: 500;
+  line-height: 1.82;
+}
+
+.room .markdown-body > :first-child {
+  margin-top: 0;
+}
+
+/* No last line of a single character */
+.room .markdown-body p {
+  text-wrap: pretty;
+}
+
+.room .markdown-body h2,
+.room .markdown-body h3 {
+  margin: 24px 0 8px;
+  padding: 0;
+  border: 0;
+  font-size: 1.1em;
+}
+
+.room-text.is-back .markdown-body {
+  font-size: 15.5px;
+  line-height: 1.78;
+}
+
+.room .markdown-body strong {
+  font-weight: 750;
+}
+
+.room .markdown-body pre {
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.room .markdown-body a {
+  text-decoration-color: color-mix(in srgb, var(--on) 45%, transparent);
+}
+
+.room.is-poster .markdown-body [class*='hljs'] {
+  color: inherit;
+  background: none;
+}
+
+.room .md-alert,
+.room .md-alert.alert-warning,
+.room .md-alert.alert-tip,
+.room .md-alert.alert-caution {
+  background: var(--bg-elevated);
+  border-color: var(--line);
+}
+
+.room .md-alert .md-alert-title {
+  color: inherit;
+}
+
+/* Something to say to an AI: a passage to copy, not to retype */
+.quote-wrap {
+  margin: 4px 0 18px;
+  padding: 14px 18px 12px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+.quote-wrap blockquote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.quote-wrap .code-copy-btn {
+  position: static;
+  margin: 10px 0 0 -9px;
+  border-color: transparent;
+  background: none;
+  color: var(--on);
+  opacity: 0.8;
+}
+
+.quote-wrap .code-copy-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: transparent;
+  opacity: 1;
+}
+
+.room-shared {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.room-by {
+  margin: 0 0 4px;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+
+.room-by a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--on) 40%, transparent);
+}
+
+.room-by a:hover {
+  border-bottom-color: var(--on);
+}
+
+.room-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 20px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.room-meta button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--on) 35%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.room-flip {
+  margin-top: 26px;
+}
+
+.room-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 74px;
+  padding: 0 46px 14px;
+}
+
+.room-run {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+
+.run-line {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.run-line i {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(var(--on), var(--on)) no-repeat left / calc(var(--p, 0) * 100%) 100% var(--line);
+  transition: height 0.15s;
+}
+
+.run-line:hover i {
+  height: 7px;
+}
+
+/* ----- Writing a card: the same room, with the words still soft ----- */
+.is-writing textarea,
+.room-line {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+}
+
+.is-writing textarea {
+  display: block;
+  resize: none;
+  overflow: hidden;
+}
+
+.is-writing .room-body {
+  min-height: 7.3em;
+}
+
+.is-writing :is(textarea, input)::placeholder {
+  color: color-mix(in srgb, var(--on) 52%, transparent);
+}
+
+.room-line {
+  padding: 6px 0;
+  border-bottom: 1.5px solid var(--line);
+  border-radius: 0;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+
+.room-line:focus {
+  border-bottom-color: var(--on);
+}
+
+.room-under {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.room-hint {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  opacity: 0.9;
+}
+
+.room-hint.is-warning {
+  font-weight: 600;
+  opacity: 1;
+}
+
+.room-fields {
+  align-items: flex-end;
+  gap: 28px;
+  padding: 0 56px 30px;
+}
+
+.room-fields label {
+  flex: 1;
+  min-width: 0;
+}
+
+.room-fields label.is-narrow {
+  flex: 0 0 56px;
+}
+
+.room-fields label span {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+/* ----- From the wall into the room and back ----- */
+[data-morph] {
+  view-transition-name: room;
+}
+
+[data-morph] .plate-picture {
+  view-transition-name: film;
+}
+
+::view-transition-group(room),
+::view-transition-group(film) {
+  animation-duration: 0.48s;
+  animation-timing-function: cubic-bezier(0.25, 0.85, 0.25, 1);
+}
+
+::view-transition-old(room),
+::view-transition-new(room) {
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+  overflow: clip;
+}
+
+/* One solid sheet all the way: what it becomes is there from the start, under what it was */
+::view-transition-new(room) {
+  animation: none;
+}
+
+::view-transition-old(room) {
+  z-index: 1;
+  animation: room-gone 0.24s both;
+}
+
+@keyframes room-gone {
+  to {
+    opacity: 0;
+  }
+}
+
+/* On dark paper a black poster needs an edge of its own */
+[data-theme='dark'] .card.is-poster::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 1px solid color-mix(in srgb, var(--on) 14%, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* ----- Sidebar: the wall first, the long notes folded away ----- */
+.sidebar {
+  flex-shrink: 0;
+}
+
+.sidebar-actions {
+  padding-inline: 10px;
+}
+
+.sidebar-atlas-btn {
+  margin-bottom: 2px;
+}
+
+.sidebar-atlas-btn.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm), inset 3px 0 0 var(--accent);
+}
+
+.sidebar-notes-head {
+  display: flex;
+  align-items: center;
+  margin: 14px 10px 2px;
+}
+
+.sidebar-notes-head button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-notes-head button.is-icon {
+  flex: none;
+}
+
+.sidebar-notes-head button:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.sidebar-notes-head .count {
+  margin-left: 2px;
+}
+
+/* ----- A card among search results, known by its picture ----- */
+.search-result-item.is-card {
+  display: flex;
+  gap: 14px;
+}
+
+.search-result-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-thumb {
+  flex: none;
+  width: 104px;
+  aspect-ratio: 16 / 9;
+  align-self: flex-start;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-subtle);
+}
+
+.search-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.search-result-set {
+  margin-bottom: 3px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Messages stay clear of the controls along the bottom of the room */
+.app-shell:has(.room) .toast {
+  bottom: 84px;
+}
+
+/* A film inside a long note */
+.md-film {
+  display: block;
+  width: 100%;
+  margin: 8px 0 20px;
+  border-radius: 8px;
+}
+
+@media (max-width: 940px) {
+  .room-stage {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 24px;
+    overflow-y: auto;
+    padding: 0 22px;
+  }
+
+  .room-plate,
+  .room-picture {
+    flex: none;
+    width: min(100%, calc(48vh * var(--ratio)));
+  }
+
+  .room-text {
+    flex: none;
+    width: 100%;
+    max-width: 640px;
+    max-height: none;
+    overflow: visible;
+    margin-inline: 0;
+    padding: 0 0 28px;
+    mask-image: none;
+  }
+
+  .room-claim {
+    font-size: 28px;
+  }
+
+  .room-bar {
+    padding: 0 10px 0 22px;
+  }
+
+  .room-foot {
+    padding: 0 10px 8px;
+  }
+
+  .room-fields {
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    padding: 12px 22px 18px;
+  }
+
+  .room-fields label {
+    flex: 1 1 140px;
+  }
+}
+
+@media (max-width: 720px) {
+  .wall-scroll {
+    padding-inline: 14px;
+  }
+
+  .room-tool span {
+    display: none;
+  }
+
+  .is-writing .room-tool span {
+    display: inline;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .leaf,
+  .leaf-page,
+  .leaf-spine,
+  .room,
+  .set.is-upright .leaf {
+    transition: none;
+  }
+
+  .card:hover {
+    transform: none;
+  }
+
+  .room-stage.is-moving,
+  .room-text.is-turning,
+  .room-replay,
+  .room-sound {
+    animation: none;
+  }
+}

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, FileText, Image as ImageIcon, Inbox, Link2, Loader2, X } from 'lucide-react';
 import { api } from '../api';
+import { CARDS_DIR } from '../../shared/card';
 import { UNSIGNED, formatBytes, type PackSaveResult, type PackSummary } from '../../shared/notePack';
 import type { TreeNode, WikiStats } from '../types';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -48,6 +49,7 @@ export const ImportPackDialog: React.FC<ImportPackDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const clashes = summary.notes.filter((n) => n.clash);
+  const onlyCards = summary.notes.every((n) => n.path.startsWith(CARDS_DIR));
   const note = summary.notes[active] ?? summary.notes[0];
   const assetBase = `/inbox-assets/${summary.id}/`;
 
@@ -123,7 +125,7 @@ export const ImportPackDialog: React.FC<ImportPackDialogProps> = ({
             <section className="share-section">
               <div className="share-section-title">
                 <FileText size={13} />
-                <span>笔记 {summary.notes.length} 篇</span>
+                <span>{onlyCards ? `卡片 ${summary.notes.length} 张` : `笔记 ${summary.notes.length} 篇`}</span>
               </div>
               {summary.notes.map((n, i) => (
                 <button
@@ -146,7 +148,7 @@ export const ImportPackDialog: React.FC<ImportPackDialogProps> = ({
               <section className="share-section">
                 <div className="share-section-title">
                   <ImageIcon size={13} />
-                  <span>图片与动画 {summary.assets.length} 个</span>
+                  <span>图片、视频和动画 {summary.assets.length} 个</span>
                 </div>
                 <ul className="share-list">
                   {summary.assets.map((a) => (

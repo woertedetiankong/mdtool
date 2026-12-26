@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>film</title>
+<!--
+  The stage every card film is drawn on. `mdtool film <film.js>` puts your script on it and films it;
+  you never edit or copy this file. This comment is the reference for writing a film.js. Your script
+  has a scope of its own, so its helpers can have any names.
+
+  THE BRIEF
+  Assume the viewer has no context and will only watch the video quickly once. Stick to 2-3 ideas and
+  explain them like you're talking to a friend. Save any punchy lines for a few big moments.
+
+  A FILM is one call:
+
+    film({
+      ink: 'vermilion',
+      scenes: [
+        { say: ['The request failed.', 'Send it *again* and it usually works.'],
+          draw({ during }) {
+            const fall = during(0);                 // 0 → 1 while line 0 is on screen
+            const again = during(1, 0.1, 0.7);      // 0 → 1 between 10% and 70% of line 1
+            return [
+              rule(300, 700, 1620, 700),
+              dot(960, 160 + 500 * fall, 34, 'spark'),
+              again > 0 && ring(960, 660, 80, { upTo: again }),
+            ];
+          } },
+        { big: 'Once became\n*243 times*' },
+        { say: 'So retry in one place only.', draw({ during }) { return []; } },
+      ],
+    });
+
+  scenes  Played in order, with a hard cut between them. Lines that share a picture belong to one scene.
+    say   What you would say out loud, one short sentence per line (a string or a list). It sits at the
+          bottom left. The stage times each line by its length; write { text, s: 3 } to set seconds.
+    big   A big moment: a few words that fill the frame. One to three in a film. '\n' breaks the line.
+    draw  Returns the picture at one instant, as a list of shapes (lists nest, false/null are skipped).
+          It gets { t, during }: t is seconds since the scene began.
+          during(line, from = 0, to = 1, ease = inOut) is how motion follows the words. For motion that
+          runs on over several lines, give the first and the last: during([0, 1]).
+    hold  Extra seconds at the end of the scene. A scene with a draw and no words lasts this long (2 s).
+  *word*  in say or big is drawn in the spark colour: use it for the thing that is moving.
+
+  The film ends on its last picture with the words gone. That frame is the card's cover, so end on
+  the picture that shows the idea by itself.
+
+  STAGE   1920 × 1080. Keep pictures between y 80 and y 820: the words sit below that. Sideways they can
+          run from x 40 to x 1880. The frame itself is never seen, because the ground runs on into the card
+          around it: a shape that stands still across an edge looks sliced. Keep it whole and inside.
+  COLOURS by role, never by hue: 'main' draws, 'spark' marks the one thing that matters, 'faint' is
+          for what stands still, 'ground' cuts a hole, or a gap around a shape that lies on its own colour.
+          Any of them fits any ink.
+  INKS    indigo · vermilion · ochre · pine · powder · black
+
+  SHAPES  dot(x, y, r, color = 'main')
+          ring(x, y, r, { width = 12, color = 'main', upTo = 1, from = 0 })      an arc, clockwise from 12 o'clock
+          bar(x, y, w, h, { color = 'main', r = 0 })
+          rule(x1, y1, x2, y2, { width = 12, color = 'main', dash })
+          curve(d, { width = 12, color = 'main', fill, upTo = 1 })               an SVG path, drawn up to a point
+          ring, rule and curve end round; cap: 'butt' cuts their ends flat (a lane, a pipe, a filled gauge)
+          word(x, y, text, { size = 64, color = 'main', anchor = 'middle', face = 'serif' | 'sans' | 'mono' })
+          at({ x = 0, y = 0, scale = 1, turn = 0, fade = 1 }, ...shapes)         a group, moved and faded together
+          or any SVG markup as a string: `<path d="…" fill="${paint('main')}"/>`. paint gives a role its colour.
+  NUMBERS mix(a, b, p) · clamp(p) · range(n) → [0 … n-1] · rand(seed) → the same 0…1 every time
+          n2(v) → rounded to two places, for paths you put together yourself
+  EASES   inOut · out · back (overshoots) · bounce · linear
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  svg { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+'use strict';
+const W = 1920, H = 1080, FPS = 30, LEFT = 112;
+const SERIF = `"Songti SC","Noto Serif SC","Source Han Serif SC","Source Han Serif CN","Iowan Old Style",Georgia,serif`;
+const SANS = `"PingFang SC","Microsoft YaHei","Noto Sans SC",-apple-system,"Segoe UI",sans-serif`;
+const MONO = `"SF Mono",Menlo,Consolas,monospace`;
+const FACES = { serif: SERIF, sans: SANS, mono: MONO };
+
+/* Three inks to a print: a ground, a drawing colour and one spark. */
+const INKS = {
+  indigo:    { ground: '#24386d', main: '#f7efdf', spark: '#ffb547', faint: '#485790' },
+  vermilion: { ground: '#cf442d', main: '#fff1df', spark: '#23191a', faint: '#e2745c' },
+  ochre:     { ground: '#e5ae39', main: '#231d18', spark: '#c4321d', faint: '#c78f22' },
+  pine:      { ground: '#215d51', main: '#f4eee0', spark: '#f6cf55', faint: '#42786e' },
+  powder:    { ground: '#a9c5d1', main: '#1d2b36', spark: '#cf3f27', faint: '#83a5b3' },
+  black:     { ground: '#201b18', main: '#f3ecde', spark: '#ff7a4d', faint: '#4b453e' },
+};
+let ink = INKS.indigo;
+const paint = (c) => ink[c] ?? c;
+
+/* ---- numbers ---- */
+const clamp = (p) => Math.min(1, Math.max(0, p));
+const mix = (a, b, p) => a + (b - a) * p;
+const range = (n) => Array.from({ length: n }, (_, i) => i);
+const rand = (seed) => { const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const linear = (p) => p;
+const inOut = (p) => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2);
+const out = (p) => 1 - (1 - p) ** 4;
+const back = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : 1 + 2.4 * (p - 1) ** 3 + 1.4 * (p - 1) ** 2);
+const bounce = (p) => {
+  const n = 7.5625, d = 2.75;
+  if (p < 1 / d) return n * p * p;
+  if (p < 2 / d) return n * (p -= 1.5 / d) * p + 0.75;
+  if (p < 2.5 / d) return n * (p -= 2.25 / d) * p + 0.9375;
+  return n * (p -= 2.625 / d) * p + 0.984375;
+};
+
+/* ---- shapes ---- */
+const n2 = (v) => +Number(v).toFixed(2);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const flat = (x) => (Array.isArray(x) ? x.map(flat).join('') : x || x === 0 ? String(x) : '');
+const dot = (x, y, r, color = 'main') => (r > 0 ? `<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r)}" fill="${paint(color)}"/>` : '');
+const bar = (x, y, w, h, { color = 'main', r = 0 } = {}) =>
+  w > 0 && h > 0 ? `<rect x="${n2(x)}" y="${n2(y)}" width="${n2(w)}" height="${n2(h)}" rx="${r}" fill="${paint(color)}"/>` : '';
+const rule = (x1, y1, x2, y2, { width = 12, color = 'main', dash, cap = 'round' } = {}) =>
+  `<line x1="${n2(x1)}" y1="${n2(y1)}" x2="${n2(x2)}" y2="${n2(y2)}" stroke="${paint(color)}" stroke-width="${width}" stroke-linecap="${cap}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+const curve = (d, { width = 12, color = 'main', fill = 'none', upTo = 1, cap = 'round' } = {}) =>
+  upTo <= 0 ? '' : `<path d="${d}" fill="${paint(fill)}" stroke="${paint(color)}" stroke-width="${width}" stroke-linecap="${cap}" stroke-linejoin="round"${upTo < 1 ? ` pathLength="1" stroke-dasharray="${n2(upTo * 1000) / 1000} 2"` : ''}/>`;
+const ring = (x, y, r, { width = 12, color = 'main', upTo = 1, from = 0, cap = 'round' } = {}) => {
+  if (upTo <= from || r <= 0) return '';
+  if (upTo - from >= 1) return `<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r)}" fill="none" stroke="${paint(color)}" stroke-width="${width}"/>`;
+  const p = (u) => `${n2(x + r * Math.sin(2 * Math.PI * u))} ${n2(y - r * Math.cos(2 * Math.PI * u))}`;
+  return `<path d="M ${p(from)} A ${n2(r)} ${n2(r)} 0 ${upTo - from > 0.5 ? 1 : 0} 1 ${p(upTo)}" fill="none" stroke="${paint(color)}" stroke-width="${width}" stroke-linecap="${cap}"/>`;
+};
+const word = (x, y, text, { size = 64, color = 'main', anchor = 'middle', face = 'serif' } = {}) =>
+  `<text x="${n2(x)}" y="${n2(y)}" font-size="${n2(size)}" font-weight="${face === 'serif' ? 900 : 600}" font-family='${FACES[face]}' text-anchor="${anchor}" fill="${paint(color)}">${esc(text)}</text>`;
+const at = ({ x = 0, y = 0, scale = 1, turn = 0, fade = 1 }, ...shapes) =>
+  fade <= 0 || scale <= 0 ? '' : `<g transform="translate(${n2(x)} ${n2(y)}) rotate(${n2(turn)}) scale(${+Number(scale).toFixed(4)})"${fade < 1 ? ` opacity="${n2(fade)}"` : ''}>${flat(shapes)}</g>`;
+
+/* ---- words ---- */
+const ruler = document.createElement('canvas').getContext('2d');
+const wide = (text, size, face, weight) => { ruler.font = `${weight} ${size}px ${face}`; return ruler.measureText(text.replace(/\*/g, '')).width; };
+/** Text with *marked* words, as tspans. */
+const marked = (text) => text.split(/(\*[^*]+\*)/).filter(Boolean)
+  .map((part) => (/^\*[^*]+\*$/.test(part) ? `<tspan fill="${ink.spark}">${esc(part.slice(1, -1))}</tspan>` : esc(part))).join('');
+
+const SAY = { size: 74, lead: 100, bottom: 984, width: W - 2 * LEFT };
+/** Break a spoken line into rows: after punctuation or a space where one fits, never inside a *mark*. */
+function rows(text) {
+  const units = text.match(/\*[^*]+\*[，。！？、；：,.!?;:]?|[A-Za-z0-9'’"“”()%$#@&/._+-]+[，。！？、；：,.!?;:]?\s*|\s+|.[，。！？、；：”」）]*/gu) ?? [text];
+  const lines = [''];
+  for (const unit of units) {
+    const next = lines[lines.length - 1] + unit;
+    if (wide(next, SAY.size, SANS, 600) > SAY.width && lines[lines.length - 1]) lines.push(unit.trimStart());
+    else lines[lines.length - 1] = next;
+  }
+  return lines;
+}
+function drawSay(line, since, left) {
+  const p = out(clamp(since / 0.32)), fade = Math.min(p, clamp(left / 0.12));
+  const all = line.rows;
+  return `<g opacity="${n2(fade)}" data-say="1">` + all.map((row, i) =>
+    `<text x="${LEFT}" y="${n2(SAY.bottom - (all.length - 1 - i) * SAY.lead + 22 * (1 - p))}" font-size="${SAY.size}" font-weight="600" font-family='${SANS}' fill="${ink.main}">${marked(row)}</text>`).join('') + '</g>';
+}
+function drawBig(text, since, withPicture) {
+  const all = text.split('\n');
+  const size = Math.min(withPicture ? 190 : 300, (W - 2 * LEFT) / Math.max(...all.map((r) => wide(r, 1000, SERIF, 900))) * 1000);
+  const lead = size * 1.24, top = withPicture ? 96 + size * 0.86 : H / 2 - (all.length * lead) / 2 + size * 0.95;
+  const p = out(clamp(since / 0.24)), scale = mix(1.07, 1, p);
+  return `<g opacity="${n2(clamp(since / 0.07 + 0.2))}" transform="translate(${LEFT} ${H / 2}) scale(${n2(scale * 1000) / 1000}) translate(${-LEFT} ${-H / 2})">` + all.map((row, i) =>
+    `<text x="${LEFT}" y="${n2(top + i * lead)}" font-size="${n2(size)}" font-weight="900" font-family='${SERIF}' fill="${ink.main}">${marked(row)}</text>`).join('') + '</g>';
+}
+/** Seconds a line needs from someone who reads it once while watching the picture. */
+function secondsFor(text, big) {
+  const cjk = (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length;
+  const words = (text.replace(/[\u3400-\u9fff\uf900-\ufaff]/g, ' ').match(/[A-Za-z0-9]+/g) ?? []).length;
+  return big ? Math.max(1.5, 1.1 + cjk * 0.09 + words * 0.18) : Math.max(1.7, 0.9 + cjk * 0.155 + words * 0.31);
+}
+
+/* ---- the film ---- */
+const stage = document.getElementById('stage');
+let FILM = null;
+function film(spec) {
+  if (!INKS[spec.ink]) throw new Error(`ink must be one of ${Object.keys(INKS).join(', ')} (got ${spec.ink})`);
+  if (!spec.scenes?.length) throw new Error('a film needs scenes');
+  ink = INKS[spec.ink];
+  let t = 0;
+  const scenes = spec.scenes.map((s, i) => {
+    const last = i === spec.scenes.length - 1, start = t;
+    if (!s.say && !s.big && !s.draw) throw new Error(`scene ${i} is empty: give it say, big or draw`);
+    const lines = [s.big ?? [], s.say ?? []].flat().map((l) => {
+      const text = typeof l === 'string' ? l : l.text, big = s.big === l || (Array.isArray(s.big) && s.big.includes(l));
+      const d = l.s ?? secondsFor(text, big), line = { text, big, t0: t, d, rows: big ? [] : rows(text) };
+      t += d;
+      return line;
+    });
+    t += (s.hold ?? (lines.length ? 0 : 2)) + (last ? 1.3 : 0);
+    return { ...s, lines, start, end: t };
+  });
+  FILM = { ink: spec.ink, scenes, duration: Math.round(t * FPS) / FPS };
+  seek(0);
+}
+function seek(time) {
+  const t = Math.min(time, FILM.duration - 1 / FPS / 2);
+  const s = FILM.scenes.find((x) => t < x.end) ?? FILM.scenes[FILM.scenes.length - 1];
+  const during = (i, from = 0, to = 1, ease = inOut) => {
+    const [a, b = a] = [i].flat(), first = s.lines[a], last = s.lines[b];
+    if (!first || !last) throw new Error(`during(${JSON.stringify(i)}): this scene has ${s.lines.length} line(s), counted from 0`);
+    const d = last.t0 + last.d - first.t0;
+    return ease(clamp((t - first.t0 - from * d) / Math.max(1e-6, (to - from) * d)));
+  };
+  const line = s.lines.find((l) => t >= l.t0 && t < l.t0 + l.d);
+  const picture = s.draw ? flat(s.draw({ t: t - s.start, during })) : '';
+  if (/NaN|undefined/.test(picture)) throw new Error(`the picture at ${t.toFixed(2)} s holds NaN or undefined`);
+  stage.innerHTML = `<rect width="${W}" height="${H}" fill="${ink.ground}"/><g id="picture">${picture}</g>` +
+    (line ? (line.big ? drawBig(line.text, t - line.t0, Boolean(s.draw)) : drawSay(line, t - line.t0, line.t0 + line.d - t)) : '');
+}
+
+/* ---- what the film says about itself: read by `mdtool film`; of a still only the closing picture counts ---- */
+function report(still = false) {
+  const notes = new Map(), note = (key, text) => { if (!notes.has(key)) notes.set(key, text); };
+  const bigs = FILM.scenes.flatMap((s) => s.lines.filter((l) => l.big)), says = FILM.scenes.flatMap((s) => s.lines.filter((l) => !l.big));
+  if (!still && FILM.duration > 30) note('long', `${FILM.duration.toFixed(0)} s is too long for one quick watch: keep two or three ideas (30 s at most)`);
+  if (!still && !bigs.length) note('big0', 'no big moment: give the one line worth remembering a scene of its own');
+  if (!still && bigs.length > 3) note('big4', `${bigs.length} big moments: when everything is loud nothing is (three at most)`);
+  for (const l of says) if (!still && l.rows.length > 2) note('rows' + l.t0, `"${l.text}" takes ${l.rows.length} rows: split it into two lines`);
+  const k = stage.getBoundingClientRect().width / W, seen = new Set();
+  let before = new Map(), stood = []; // where each text and shape was one look earlier: only what rests can be in the wrong place
+  for (let t = still ? FILM.duration - 0.2 : 0; t < FILM.duration; t += still ? 0.1 : 0.2) {
+    seek(t);
+    const when = still ? 'in the closing picture' : `at ${t.toFixed(1)} s`;
+    const box = (el) => { const b = el.getBoundingClientRect(); return { l: b.left / k, t: b.top / k, r: b.right / k, b: b.bottom / k }; };
+    const texts = [...stage.querySelectorAll('text')].filter((el) => { for (let e = el; e && e !== stage; e = e.parentNode) if (+(e.getAttribute('opacity') ?? 1) < 0.15) return false; return true; })
+      .map((el) => ({ el, s: el.textContent, big: !el.closest('#picture'), size: +el.getAttribute('font-size') * (el.getCTM().a / stage.getCTM().a || 1), ...box(el) }));
+    const now = new Map(texts.map((x, i) => [`${i} ${x.s}`, x]));
+    for (const [key, x] of now) { const was = before.get(key); x.rests = Boolean(was) && Math.abs(was.l - x.l) < 2 && Math.abs(was.t - x.t) < 2; }
+    before = now;
+    for (const x of texts) {
+      if (x.rests && (x.l < 0 || x.t < -20 || x.r > W || x.b > H + 20)) note('off' + x.s, `"${x.s}" leaves the frame ${when}`);
+      if (!x.big && Math.abs(x.size) < 40) note('small' + x.s, `"${x.s}" is drawn at size ${x.size.toFixed(0)}: on the wall a film is small, 40 is the least that reads`);
+    }
+    for (let i = 0; i < texts.length; i++) for (let j = i + 1; j < texts.length; j++) {
+      const a = texts[i], b = texts[j];
+      if ((a.big && b.big) || !a.rests || !b.rests) continue;
+      const w = Math.min(a.r, b.r) - Math.max(a.l, b.l), h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+      if (w > 6 && h > Math.min(a.b - a.t, b.b - b.t) * 0.3) note('hit' + a.s + b.s, `"${a.s}" and "${b.s}" sit on each other ${when}`);
+    }
+    const shapes = [...stage.querySelectorAll('#picture circle, #picture rect, #picture path, #picture line')].map(box);
+    shapes.forEach((b, i) => {
+      const was = stood[i], flood = b.r - b.l > W * 0.95 && b.b - b.t > H * 0.95;
+      if (was && !flood && (b.l < 0 || b.r > W || b.t < 0) && ['l', 't', 'r', 'b'].every((k) => Math.abs(b[k] - was[k]) < 2)) note('cut', `a shape stands across the edge of the frame ${when}: the frame is not seen, so it looks sliced. Keep it whole and inside`);
+    });
+    stood = shapes;
+    const said = texts.filter((x) => x.el.closest('[data-say]'));
+    if (said.length) {
+      const top = Math.min(...said.map((x) => x.t)) + 14, right = Math.max(...said.map((x) => x.r));
+      for (const b of shapes) {
+        if (b.b > top && b.l < right && b.r > LEFT && !(b.r - b.l > W * 0.95 && b.b - b.t > H * 0.95)) { note('under' + FILM.scenes.findIndex((s) => t < s.end), `the picture runs into the words ${when}: keep it above y 820`); break; }
+      }
+    }
+    seen.add(document.getElementById('picture').innerHTML);
+  }
+  if (!still && seen.size < FILM.duration * 5 * 0.35) note('still', 'the picture stands still for most of the film: let the thing happen, or make this card a picture instead');
+  seek(0);
+  return { ink: FILM.ink, fps: FPS, duration: FILM.duration, frames: Math.round(FILM.duration * FPS), lines: FILM.scenes.flatMap((s) => s.lines.map((l) => ({ at: +l.t0.toFixed(2), big: l.big, text: l.text }))), notes: [...notes.values()] };
+}
+</script>
+</body>
+</html>

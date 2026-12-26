@@ -574,6 +574,32 @@ export async function createServer(options: ServerOptions) {
     }
   });
 
+  // Upload a picture or a film for a card: the raw file as the body, streamed to disk
+  app.post('/api/assets/file', async (req, res) => {
+    const text = (value: unknown) => (typeof value === 'string' ? value : '');
+    try {
+      const saved = await wiki.saveUpload(text(req.query.topic), text(req.query.name), req, {
+        coverOf: text(req.query.coverOf) || undefined,
+      });
+      res.json(saved);
+    } catch (err) {
+      // The rest of a refused upload is read and dropped, so the browser gets the answer
+      req.unpipe();
+      req.resume();
+      sendError(res, err);
+    }
+  });
+
+  // Put the example cards that ship with MDTool into the current wiki
+  app.post('/api/cards/starter', async (_req, res) => {
+    try {
+      const added = await wiki.addStarterCards();
+      res.json({ added, tree: wiki.getTree(), stats: wiki.getStats(), slugMap: wiki.getSlugMap() });
+    } catch (err) {
+      sendError(res, err, 500);
+    }
+  });
+
   // Note packs: what a share would hold, the file itself, and receiving one
   app.post('/api/share/plan', (req, res) => {
     const { path: notePath, with: withRefs } = (req.body || {}) as { path?: unknown; with?: unknown };

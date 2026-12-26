@@ -1,3 +1,4 @@
+import type { CardInfo } from '../shared/card';
 import type { DocFrontmatter } from '../shared/frontmatter';
 
 export type { DocFrontmatter };
@@ -16,6 +17,8 @@ export interface TreeNode {
   cover?: string;
   /** What a training-phenomenon entry calls the phenomenon. */
   term?: string;
+  /** Set when the note is a card: what its two sides hold. */
+  card?: CardInfo;
   children?: TreeNode[];
 }
 
@@ -27,6 +30,7 @@ export interface BacklinkItem {
 
 export interface WikiStats {
   totalDocs: number;
+  totalCards: number;
   totalAssets: number;
   wikiDir: string;
 }

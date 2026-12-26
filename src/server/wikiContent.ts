@@ -160,3 +160,32 @@ export function rewriteWikiLinks(
     .join('');
   return { text, count };
 }
+
+/**
+ * Add `lines` at the end of the section under `heading` in _index.md (creating it at the end of
+ * the file when missing). Nothing else in the file changes; lines already present are not repeated.
+ */
+export function addIndexLines(index: string, heading: string, lines: string[]): string {
+  const eol = index.includes('\r\n') ? '\r\n' : '\n';
+  const rows = index.split(/\r?\n/);
+  const fresh = lines.filter((l) => !rows.includes(l));
+  if (fresh.length === 0) return index;
+  const at0 = rows.findIndex((r) => r.trim() === heading);
+  if (at0 < 0) {
+    const sep = index === '' ? '' : index.endsWith('\n') ? (index.trim() ? eol : '') : eol + eol;
+    return `${index}${sep}${heading}${eol}${eol}${fresh.join(eol)}${eol}`;
+  }
+  let end = rows.length;
+  for (let i = at0 + 1; i < rows.length; i++) {
+    if (/^#{1,2}\s/.test(rows[i])) {
+      end = i;
+      break;
+    }
+  }
+  let at = at0 + 1;
+  for (let i = at0 + 1; i < end; i++) if (rows[i].trim()) at = i + 1;
+  const insert = at === at0 + 1 ? ['', ...fresh] : [...fresh];
+  if (at < rows.length && at === end) insert.push('');
+  rows.splice(at, 0, ...insert);
+  return rows.join(eol);
+}

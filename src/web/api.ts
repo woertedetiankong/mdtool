@@ -109,16 +109,32 @@ export const api = {
     return request(`/api/search?${params.toString()}`);
   },
 
-  uploadAsset(
+  /**
+   * Store a picture or film for a note. The file goes up as it is; the commit comes with the note
+   * that shows it. With `coverOf`, it becomes the cover of a film stored before.
+   */
+  uploadFile(
     topicSlug: string,
-    filename: string,
-    data: string,
+    name: string,
+    data: Blob,
+    options: { coverOf?: string } = {},
   ): Promise<{ assetRelPath: string; url: string }> {
-    return request('/api/assets', {
+    const query = new URLSearchParams({ topic: topicSlug, name, ...options });
+    return request(`/api/assets/file?${query.toString()}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topicSlug, filename, data }),
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: data,
     });
+  },
+
+  /** Put the example cards that ship with MDTool into the current wiki. */
+  addStarterCards(): Promise<{
+    added: Array<{ slug: string; path: string; claim: string }>;
+    tree: TreeNode[];
+    stats: WikiStats;
+    slugMap: Record<string, string>;
+  }> {
+    return request('/api/cards/starter', { method: 'POST' });
   },
 
   saveExcalidrawSvg(params: {
@@ -304,6 +320,12 @@ export const api = {
     });
   },
 };
+
+/** Address of a file in the wiki. `version` lets the browser keep it until the file changes. */
+export function assetUrl(assetRelPath: string, version?: string | number): string {
+  const url = `/wiki-assets/${assetRelPath.split('/').map(encodeURIComponent).join('/')}`;
+  return version ? `${url}?v=${version}` : url;
+}
 
 /**
  * Resolve a relative asset/link path inside a markdown doc (e.g. "../assets/a/b.png" in "topics/foo.md")

@@ -17,6 +17,7 @@ import {
 import { marked, type Token, type Tokens } from 'marked';
 import { resolveWikiRelativePath } from '../api';
 import { isExplainerPath } from '../../shared/explainer';
+import { isVideoPath, posterPathFor } from '../../shared/media';
 import { buildMermaidConfig, loadMermaid, resetMermaidInit } from '../components/MermaidBlock';
 import { sanitizeSvgCode } from '../components/SvgBlock';
 import { parseFrontmatterClient, stripHtmlComments } from './markdownMeta';
@@ -211,7 +212,7 @@ async function fetchImageForDocx(
 } | null> {
   // An animated explainer is a page, not a picture: the caller writes its caption as text instead.
   if (isExplainerPath(rawSrc)) return null;
-  let url = rawSrc;
+  let url = isVideoPath(rawSrc) ? posterPathFor(rawSrc) : rawSrc;
   if (!/^(https?:|data:|\/wiki-assets\/)/i.test(url)) {
     const rel = resolveWikiRelativePath(docPath, url);
     url = `/wiki-assets/${rel}`;
@@ -402,7 +403,7 @@ async function buildInlineRuns(
         } else {
           runs.push(
             new TextRun({
-              text: `[${isExplainerPath(t.href) ? '动画' : '图片'}: ${t.text || t.href}]`,
+              text: `[${isExplainerPath(t.href) ? '动画' : isVideoPath(t.href) ? '短片' : '图片'}: ${t.text || t.href}]`,
               italics: true,
               color: '64748B',
             }),

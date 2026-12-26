@@ -46,6 +46,7 @@ import { MermaidBlock } from './MermaidBlock';
 import { SvgBlock } from './SvgBlock';
 import { ExplainerFrame } from './ExplainerFrame';
 import { explainerScene, isExplainerPath } from '../../shared/explainer';
+import { isVideoPath, posterPathFor } from '../../shared/media';
 import { UNSIGNED } from '../../shared/notePack';
 
 interface MarkdownRendererProps {
@@ -53,6 +54,8 @@ interface MarkdownRendererProps {
   docPath: string;
   theme: 'light' | 'dark';
   slugMap?: Record<string, string>;
+  /** Titles by path. With them, a [[slug]] without words of its own shows the title of what it names. */
+  titles?: Record<string, string>;
   backlinks?: BacklinkItem[];
   assetVersion?: number;
   /**
@@ -65,6 +68,11 @@ interface MarkdownRendererProps {
    * received pack). It is then treated as a shared note whatever its own frontmatter says.
    */
   receivedFrom?: { from: string; preview?: boolean };
+  /**
+   * Set when the text is one side of a card: the view around it already says what the note is and
+   * who sent it, and a quoted passage there is usually a prompt to reuse, so it can be copied.
+   */
+  bare?: boolean;
   onNavigateDoc?: (targetPath: string) => void;
   onClickTag?: (tag: string) => void;
   onEditMermaid?: (blockIndex: number, code: string) => void;
@@ -186,6 +194,7 @@ interface MdContextValue {
   docPath: string;
   theme: 'light' | 'dark';
   slugMap: Record<string, string>;
+  titles?: Record<string, string>;
   assetVersion: number;
   assetBase: string;
   /**
@@ -193,6 +202,7 @@ interface MdContextValue {
    * drawn as images, remote images wait for a click, and diagram editing is not offered.
    */
   fromOthers: boolean;
+  bare: boolean;
   originMermaidMap: Record<string, string>;
   openLightbox: (src: string) => void;
   onNavigateDoc?: MarkdownRendererProps['onNavigateDoc'];
@@ -225,12 +235,13 @@ function MdAnchor({
   node: _node,
   ...props
 }: React.JSX.IntrinsicElements['a'] & ExtraProps) {
-  const { docPath, slugMap, onNavigateDoc } = useMd();
+  const { docPath, slugMap, titles, onNavigateDoc } = useMd();
 
   if (href && href.startsWith('wikilink:')) {
     const slug = safeDecode(href.slice('wikilink:'.length));
     const targetPath = slugMap[slug.toLowerCase()];
     if (targetPath && onNavigateDoc) {
+      const title = extractNodeText(children) === slug ? titles?.[targetPath] : undefined;
       return (
         <a
           href={`#${targetPath}`}
@@ -242,7 +253,7 @@ function MdAnchor({
           }}
         >
           <Link2 size={12} />
-          <span>{children}</span>
+          <span>{title ? (/[\u3040-\u9fff]/.test(title) ? `「${title}」` : `“${title}”`) : children}</span>
         </a>
       );
     }
@@ -335,7 +346,7 @@ function MdImage({
 
   // Someone else's note does not get to make this browser call their server: ask first
   if (fromOthers && /^https?:/i.test(rawSrc)) {
-    return <RemoteImage src={rawSrc} alt={alt || ''} onOpen={openLightbox} />;
+    return <RemoteMedia src={rawSrc} alt={alt || ''} onOpen={openLightbox} />;
   }
 
   // An animated explainer written under assets/: played in a sandboxed frame, one scene per embed.
@@ -367,6 +378,8 @@ function MdImage({
       resolvedSrc = `${assetBase}${resolvedSrc.slice('/wiki-assets/'.length)}`;
     }
   }
+
+  if (isVideoPath(rawSrc)) return <Film src={resolvedSrc} alt={alt || ''} version={assetVersion} />;
 
   const isExcalidraw = /\.excalidraw\.svg(\?.*)?$/i.test(rawSrc);
   if (isExcalidraw && assetRelPath) {
@@ -457,17 +470,39 @@ function remoteHost(src: string): string {
   }
 }
 
-/** A remote image in a note from someone else: names the host, loads only when asked. */
-function RemoteImage({ src, alt, onOpen }: { src: string; alt: string; onOpen: (src: string) => void }) {
+/** A film inside a note, opening on its cover (the picture beside it, when there is one). */
+function Film({ src, alt, version = 0 }: { src: string; alt: string; version?: number }) {
+  const local = !/^https?:/i.test(src);
+  const url = (path: string) => (local && version ? `${path}?v=${version}` : path);
+  return (
+    <video
+      className="md-film"
+      src={url(src)}
+      poster={local ? url(posterPathFor(src)) : undefined}
+      aria-label={alt}
+      controls
+      playsInline
+      preload="metadata"
+    />
+  );
+}
+
+/** A remote picture or film in a note from someone else: names the host, loads only when asked. */
+function RemoteMedia({ src, alt, onOpen }: { src: string; alt: string; onOpen: (src: string) => void }) {
   const [load, setLoad] = useState(false);
+  const video = isVideoPath(src);
   if (load) {
-    return <img src={src} alt={alt} referrerPolicy="no-referrer" onClick={() => onOpen(src)} />;
+    return video ? (
+      <Film src={src} alt={alt} />
+    ) : (
+      <img src={src} alt={alt} referrerPolicy="no-referrer" onClick={() => onOpen(src)} />
+    );
   }
   return (
     <span className="remote-image" title={src}>
       <ImageOff size={14} />
       <span>
-        外部图片{alt ? `「${alt}」` : ''}，来自 <strong>{remoteHost(src)}</strong>，未自动加载
+        外部{video ? '视频' : '图片'}{alt ? `「${alt}」` : ''}，来自 <strong>{remoteHost(src)}</strong>，未自动加载
       </span>
       <button
         type="button"
@@ -479,13 +514,14 @@ function RemoteImage({ src, alt, onOpen }: { src: string; alt: string; onOpen: (
           setLoad(true);
         }}
       >
-        加载这张图
+        {video ? '加载这段视频' : '加载这张图'}
       </button>
     </span>
   );
 }
 
 function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & ExtraProps) {
+  const { bare } = useMd();
   const childArray = React.Children.toArray(children).filter(
     (c) => !(typeof c === 'string' && c.trim() === ''),
   );
@@ -555,6 +591,14 @@ function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & 
     }
   }
 
+  if (bare) {
+    return (
+      <div className="quote-wrap">
+        <blockquote>{children}</blockquote>
+        <CopyCodeButton text={extractNodeText(children).trim()} />
+      </div>
+    );
+  }
   return <blockquote>{children}</blockquote>;
 }
 
@@ -627,10 +671,12 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   docPath,
   theme,
   slugMap = {},
+  titles,
   backlinks = [],
   assetVersion = 0,
   assetBase = '/wiki-assets/',
   receivedFrom,
+  bare = false,
   onNavigateDoc,
   onClickTag,
   onEditMermaid,
@@ -701,9 +747,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       docPath,
       theme,
       slugMap,
+      titles,
       assetVersion,
       assetBase,
       fromOthers: isShared,
+      bare,
       originMermaidMap,
       openLightbox,
       onNavigateDoc,
@@ -718,9 +766,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       docPath,
       theme,
       slugMap,
+      titles,
       assetVersion,
       assetBase,
       isShared,
+      bare,
       originMermaidMap,
       openLightbox,
       onNavigateDoc,
@@ -734,7 +784,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
 
   return (
     <>
-      {sharedBy && (
+      {sharedBy && !bare && (
         <div className="shared-banner" role="note">
           <Inbox size={15} />
           <span>

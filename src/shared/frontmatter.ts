@@ -14,6 +14,12 @@ export interface DocFrontmatter {
   shared_from?: string;
   /** Day the note was saved into this wiki (YYYY-MM-DD). */
   shared_received?: string;
+  /** The run of cards this card belongs to (see card.ts), and its place in it. */
+  set?: string;
+  order?: number;
+  /** Whose idea the card holds, and the page where they said it. */
+  by?: string;
+  link?: string;
 }
 
 function unquote(value: string): string {
@@ -118,9 +124,63 @@ export function parseFrontmatter(content: string): {
     else if (key === 'origin') fm.origin = val;
     else if (key === 'shared_from') fm.shared_from = val;
     else if (key === 'shared_received') fm.shared_received = val;
+    else if (key === 'set') fm.set = val;
+    else if (key === 'order') fm.order = val !== '' && Number.isFinite(Number(val)) ? Number(val) : undefined;
+    else if (key === 'by') fm.by = val;
+    else if (key === 'link') fm.link = val;
   }
 
   return { frontmatter: fm, body };
+}
+
+/** A YAML scalar our parser and YAML parsers read the same way: plain when that is safe, else JSON-quoted. */
+export function yamlScalar(value: string): string {
+  return /^[\p{L}\p{N}_][\p{L}\p{N}_.\- ]*$/u.test(value) &&
+    value === value.trim() &&
+    !/^(true|false|yes|no|on|off|null|y|n|[\d.+-].*)$/i.test(value)
+    ? value
+    : JSON.stringify(value);
+}
+
+/**
+ * The same note with some frontmatter keys set (or removed, when the value is empty). Every other
+ * line of the block stays exactly as it was, and so does a key that already says the same; a note
+ * without a block gets one.
+ */
+export function setFrontmatter(
+  content: string,
+  changes: Record<string, string | number | string[] | undefined>,
+): string {
+  const match = content.match(FRONTMATTER_RE);
+  const body = match ? content.slice(match[0].length) : `\n${content.replace(/^\s+/, '')}`;
+  // One group per key: its line plus the indented or `- item` lines under it. A comment stands alone.
+  const groups: Array<{ key: string; lines: string[] }> = [];
+  for (const line of (match?.[1] ?? '').split(/\r?\n/)) {
+    const key = line.match(/^([a-zA-Z0-9_-]+)\s*:/)?.[1].toLowerCase();
+    if (key || line.startsWith('#') || groups.length === 0) groups.push({ key: key ?? '', lines: [line] });
+    else groups[groups.length - 1].lines.push(line);
+  }
+  const now = parseFrontmatter(content).frontmatter as Record<string, unknown>;
+  for (const [key, value] of Object.entries(changes)) {
+    const at = groups.findIndex((g) => g.key === key);
+    const empty = value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+    if (empty) {
+      if (at >= 0) groups.splice(at, 1);
+      continue;
+    }
+    const next = Array.isArray(value)
+      ? value.map((v) => v.replace(/[,，"\\[\]{}\r\n]/g, ' ').trim()).filter(Boolean)
+      : typeof value === 'number'
+        ? value
+        : value.replace(/\s+/g, ' ').trim();
+    if (at >= 0 && String(now[key]) === String(next)) continue;
+    const text = Array.isArray(next) ? `[${next.join(', ')}]` : typeof next === 'number' ? String(next) : yamlScalar(next);
+    const group = { key, lines: [`${key}: ${text}`] };
+    if (at >= 0) groups[at] = group;
+    else groups.push(group);
+  }
+  const block = groups.flatMap((g) => g.lines).filter((line, i) => line.trim() || i > 0);
+  return `---\n${block.join('\n')}\n---\n${body}`;
 }
 
 /**

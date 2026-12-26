@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, FileText, Image as ImageIcon, Link2, Loader2, Share2, X } from 'lucide-react';
+import { AlertTriangle, FileText, Film, GalleryVerticalEnd, Image as ImageIcon, Link2, Loader2, Share2, X } from 'lucide-react';
 import { api } from '../api';
+import { isVideoPath } from '../../shared/media';
 import { PACK_LIMITS, formatBytes, type ExportPlan } from '../../shared/notePack';
 
 interface ShareDialogProps {
   docPath: string;
+  /** Set when it is a card; with the rest of its set, which can go along as one. */
+  card?: { set?: string; mates: string[] };
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
@@ -26,7 +29,7 @@ function downloadBlob(blob: Blob, fileName: string): void {
  * the sender add the notes it links to (all unchecked at first), lists the links that stay out,
  * and asks for a signature, remembered for next time.
  */
-export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, onClose, onNotify }) => {
+export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, card, onClose, onNotify }) => {
   const [plan, setPlan] = useState<ExportPlan | null>(null);
   const [withPaths, setWithPaths] = useState<string[]>([]);
   const [signature, setSignature] = useState('');
@@ -64,6 +67,13 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, onClose, onNo
     setWithPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path]));
   };
 
+  const mates = card?.mates ?? [];
+  const wholeSet = mates.length > 0 && mates.every((p) => withPaths.includes(p));
+  const toggleSet = () => {
+    setWithPaths((prev) => [...prev.filter((p) => !mates.includes(p)), ...(wholeSet ? [] : mates)]);
+  };
+  const linkedNotes = (plan?.linkedNotes ?? []).filter((l) => !mates.includes(l.path));
+
   const handleExport = async () => {
     if (!plan) return;
     setExporting(true);
@@ -89,7 +99,7 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, onClose, onNo
         <div className="modal-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <Share2 size={15} />
-            分享这篇笔记
+            {card ? '分享这张卡片' : '分享这篇笔记'}
           </span>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             <X size={16} />
@@ -107,13 +117,27 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, onClose, onNo
                 MDTool 的人；对方先预览，再决定是否存进自己的知识库。
               </p>
 
-              {plan.linkedNotes.length > 0 && (
+              {mates.length > 0 && (
+                <section className="share-section">
+                  <label className="share-check-row">
+                    <input type="checkbox" checked={wholeSet} disabled={loading || exporting} onChange={toggleSet} />
+                    <GalleryVerticalEnd size={14} style={{ flexShrink: 0 }} />
+                    <span className="share-row-main">
+                      <span>
+                        带上整个卡组「{card?.set}」，另外 {mates.length} 张
+                      </span>
+                    </span>
+                  </label>
+                </section>
+              )}
+
+              {linkedNotes.length > 0 && (
                 <section className="share-section">
                   <div className="share-section-title">
                     <Link2 size={13} />
-                    <span>这篇笔记链接到的笔记（勾选的才会一起带上）</span>
+                    <span>{card ? '这张卡片' : '这篇笔记'}链接到的笔记（勾选的才会一起带上）</span>
                   </div>
-                  {plan.linkedNotes.map((l) => (
+                  {linkedNotes.map((l) => (
                     <label key={l.path} className="share-check-row">
                       <input
                         type="checkbox"
@@ -150,7 +174,7 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, onClose, onNo
                     <li key={a.path}>
                       <span className="share-row-main">
                         <span className="share-path" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                          <ImageIcon size={12} />
+                          {isVideoPath(a.path) ? <Film size={12} /> : <ImageIcon size={12} />}
                           {a.path}
                         </span>
                       </span>
@@ -163,7 +187,7 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ docPath, onClose, onNo
                   <code>{plan.fileName}</code>
                 </div>
                 <div className="share-muted">
-                  只有上面列出的笔记和它们引用的图片、动画；不含你的电脑路径、Git 用户名或邮箱，也不含知识库里的其他内容。
+                  只有上面列出的{card ? '卡片' : '笔记'}和它们用到的图片、视频、动画；不含你的电脑路径、Git 用户名或邮箱，也不含知识库里的其他内容。
                 </div>
               </section>
 

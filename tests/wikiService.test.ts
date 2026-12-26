@@ -84,6 +84,22 @@ test('baseVersion detects a change made behind the editor', async () => {
   assert.notEqual(saved.doc.version, current.version);
 });
 
+test('what is overwritten or deleted stays in the history, even when nobody had committed it', async () => {
+  const past = (back: number) =>
+    execFileSync('git', ['-C', wiki.wikiDir, 'show', `HEAD~${back}:topics/kept.md`], { encoding: 'utf-8' });
+  await wiki.writeDocument('topics/kept.md', '# v1\n');
+  const file = path.join(wiki.wikiDir, 'topics/kept.md');
+  fs.writeFileSync(file, '# v2 by agent\n');
+  await wiki.writeDocument('topics/kept.md', '# mine\n');
+  assert.equal(past(0), '# mine\n');
+  assert.equal(past(1), '# v2 by agent\n');
+
+  fs.writeFileSync(file, '# v4 by agent\n');
+  await wiki.deleteDocument('topics/kept.md');
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(past(1), '# v4 by agent\n');
+});
+
 test('cached reads pick up a same-size edit made outside the app', async () => {
   await wiki.writeDocument('topics/cache.md', '# aaaa\n');
   assert.equal(wiki.readDocument('topics/cache.md').title, 'aaaa');
@@ -103,7 +119,7 @@ test('_index.md cannot be deleted; missing notes report not_found', async () => 
   assert.ok(fs.existsSync(path.join(wiki.wikiDir, '.git/HEAD')));
 });
 
-test('assets: image types only, Chinese topic names kept', async () => {
+test('assets: pictures and films only, Chinese topic names kept', async () => {
   assert.equal(
     await codeOfAsync(wiki.saveAsset('x', 'page.html', undefined, { textContent: '<h1>hi</h1>' })),
     'invalid_asset_type',

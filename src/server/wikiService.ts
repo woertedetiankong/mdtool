@@ -1,15 +1,17 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  detectConflictMarker,
-  localDateString,
-  parseFrontmatter,
-  type DocFrontmatter,
-} from '../shared/frontmatter.js';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { isCardNote, parseCard, type CardInfo, type CardMedia, type CardParts } from '../shared/card.js';
+import { detectConflictMarker, parseFrontmatter, type DocFrontmatter } from '../shared/frontmatter.js';
 import { isExplainerPath } from '../shared/explainer.js';
-import { rewriteWikiLinks } from './wikiContent.js';
+import { ASSET_EXTENSIONS, MAX_UPLOAD_BYTES, isVideoPath, posterPathFor } from '../shared/media.js';
+import { UNSIGNED, formatBytes } from '../shared/notePack.js';
+import { addIndexLines, rewriteWikiLinks } from './wikiContent.js';
 import { GitService } from './gitService.js';
+import { imageSize, type ImageSize } from './imageSize.js';
+import { GUIDE_CARD, STARTER_SOURCE, copyStarterCards, type StarterCard } from './starterService.js';
 
 export { parseFrontmatter };
 export type { DocFrontmatter };
@@ -32,9 +34,6 @@ export class WikiError extends Error {
 export function contentVersion(content: string): string {
   return crypto.createHash('sha1').update(content, 'utf8').digest('hex').slice(0, 16);
 }
-
-/** Image types the wiki stores under assets/ (the upload route and received note packs accept only these). */
-export const ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
 
 /** Keep letters/digits of any script (so Chinese slugs survive) and collapse the rest to "-". */
 function toSafeSegment(input: string, fallback: string, maxLength = 48): string {
@@ -62,6 +61,8 @@ export interface TreeNode {
   cover?: string;
   /** What a training-phenomenon entry calls the phenomenon (first line under its name heading). */
   term?: string;
+  /** Set when the note is a card (see src/shared/card.ts): what its two sides hold. */
+  card?: CardInfo;
   children?: TreeNode[];
 }
 
@@ -148,6 +149,20 @@ interface CachedDoc {
   meta: DocMeta;
   /** Lower-cased body with code removed, built lazily for backlink scans. */
   linkText?: string;
+  /** The note taken apart as a card, built the first time it is listed as one. */
+  card?: CardParts;
+}
+
+export interface WikiStats {
+  /** Every Markdown file, the index included. */
+  totalDocs: number;
+  totalCards: number;
+  /** Long notes: neither a card nor the index. */
+  totalNotes: number;
+  /** Cards and notes that did not come with MDTool. */
+  written: number;
+  totalAssets: number;
+  wikiDir: string;
 }
 
 export interface SearchResult {
@@ -169,6 +184,7 @@ const IGNORED_DIRS = new Set(['.git', 'node_modules', 'assets', '.obsidian', '.t
 export class WikiService {
   public readonly git: GitService;
   private readonly docCache = new Map<string, CachedDoc>();
+  private readonly sizeCache = new Map<string, { key: string; size?: ImageSize }>();
 
   constructor(public readonly wikiDir: string) {
     this.git = new GitService(wikiDir);
@@ -242,162 +258,22 @@ export class WikiService {
     fs.mkdirSync(path.join(this.wikiDir, 'assets'), { recursive: true });
 
     const indexPath = path.join(this.wikiDir, '_index.md');
-    let created = false;
+    const created = !fs.existsSync(indexPath);
+    if (created) {
+      // The example cards come only with a brand-new wiki, never on later starts
+      const seed = seedDemo && this.collectMarkdownFiles(path.join(this.wikiDir, 'topics')).length === 0;
+      const start = seed
+        ? `- 第一次使用 → [[${GUIDE_CARD}]]：一张卡只说一件事，怎么存、怎么配短片`
+        : '- （卡片多起来后，`/wiki organize` 会在这里维护一份入口地图：每个领域先看哪 1~3 张）';
+      const index = `# 本地 AI 技术知识库地图
 
-    if (!fs.existsSync(indexPath)) {
-      created = true;
-      const indexContent = `# 本地 AI 技术知识库地图
-
-> 本文件是整个知识库的导航索引（借鉴 Anthropic \`knowledge-wiki\` 规范）。在 Antigravity / Claude Code / Codex 中输入 \`/wiki\` 时，AI 会先读此索引决定**增量合并**还是**新建**；积累较多后运行 \`/wiki organize\` 执行全库去重、归类与内链修复。
+> 整个知识库的索引。在 Claude Code / Codex / Antigravity 里输入 \`/wiki\` 时，AI 先读这里，再决定是改一张已有的卡片，还是写一张新的。积累多了运行 \`/wiki organize\`，它会去重、归类、修好内链，并重写这份索引。
 
 ## 从这里开始
-${seedDemo ? `- 第一次使用 → [[getting-started]]：\`/wiki\` 怎么沉淀、召回和整理\n` : '- （笔记多起来后，\`/wiki organize\` 会在这里维护一份入口地图：每个领域先读哪 1~3 篇）\n'}
-## 工作流与指南
-${seedDemo ? `- [[getting-started]] — 跨三端 \`/wiki\` 沉淀、双向内链、Mermaid 在线改图与一键导出可编辑 Word 的实战说明（\`topics/getting-started.md\`）\n` : ''}
+${start}
 `;
-      fs.writeFileSync(indexPath, indexContent, 'utf-8');
-    }
-
-    // Seed the demo only while creating a brand-new wiki, never on later starts
-    // (otherwise it would come back every time the topics folder is empty).
-    if (seedDemo && created) {
-      const demoPath = path.join(this.wikiDir, 'topics', 'getting-started.md');
-      const hasAnyTopics = this.collectMarkdownFiles(path.join(this.wikiDir, 'topics')).length > 0;
-      if (!hasAnyTopics && !fs.existsSync(demoPath)) {
-        const today = localDateString();
-        const demoContent = `---
-name: getting-started
-description: 跨三端 /wiki 沉淀、[[slug]] 双向内链、CONFLICT 冲突标注、Mermaid 在线改图与一键导出可编辑 Word 的完整用法
-tags: [workflow, guide, mdtool]
-updated: ${today}
-source: MDTool 示例
----
-
-# MDTool 使用与工作流指南
-
-## 一句话结论 (TL;DR)
-
-平时在 **Antigravity / Claude Code / Codex** 聊完有价值的技术细节，直接敲 \`/wiki\` 自动增量沉淀到本地 Markdown；积累多了运行 \`/wiki organize\` 自动整理合并；平时在本网页秒搜查阅、实时微调架构图；需要交付时点右上角 **导出 Word** 一键带走图文。
-
-## 整体架构图（原生高颜值 SVG 渲染）
-
-相比默认流程图，原生 \`svg\` 代码块视觉质感更接近专业技术白皮书，且导出 Word 后右键 **「转换为形状」** 可直接拆散编辑：
-
-\`\`\`svg
-<svg viewBox="0 0 720 318" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
-  <defs>
-    <marker id="headInk" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
-      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1e1c19" />
-    </marker>
-    <marker id="headMuted" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#57514a" />
-    </marker>
-  </defs>
-
-  <rect x="0" y="0" width="172" height="282" rx="10" fill="#efe8dc" />
-  <text x="14" y="27" font-size="12" font-weight="600" fill="#57514a">AI 编程对话入口</text>
-  <rect x="14" y="46" width="144" height="44" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="28" y="73" font-size="13" font-weight="600" fill="#1e1c19">Antigravity</text>
-  <rect x="14" y="98" width="144" height="44" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="28" y="125" font-size="13" font-weight="600" fill="#1e1c19">Claude Code</text>
-  <rect x="14" y="150" width="144" height="44" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="28" y="177" font-size="13" font-weight="600" fill="#1e1c19">Codex CLI</text>
-  <path d="M 86 198 V 214.5" fill="none" stroke="#57514a" stroke-width="1.2" marker-end="url(#headMuted)" />
-  <rect x="14" y="218" width="144" height="44" rx="6" fill="#23695f" />
-  <text x="28" y="245" font-size="12.5" font-weight="600" fill="#fffdf8">输入 /wiki 即时沉淀</text>
-
-  <path d="M 180 141 H 218.5" fill="none" stroke="#1e1c19" stroke-width="1.4" marker-end="url(#headInk)" />
-  <text x="200" y="130" text-anchor="middle" font-size="11" fill="#57514a">热上下文</text>
-
-  <rect x="228" y="0.6" width="264" height="280.8" rx="10" fill="#efe8dc" stroke="#23695f" stroke-width="1.2" />
-  <text x="242" y="27" font-size="12" font-weight="600" fill="#23695f">本地活体 Wiki</text>
-  <text x="478" y="27" text-anchor="end" font-size="11" font-family="'SF Mono', Menlo, Consolas, monospace" fill="#57514a">~/ai-wiki</text>
-  <rect x="242" y="46" width="236" height="50" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="256" y="67" font-size="13" font-weight="600" fill="#1e1c19">_index.md 导航地图</text>
-  <text x="256" y="85" font-size="11" fill="#57514a">先查地图，拒绝碎片文档堆砌</text>
-  <path d="M 360 96 V 110 H 298 V 120.5" fill="none" stroke="#57514a" stroke-width="1.2" marker-end="url(#headMuted)" />
-  <path d="M 360 110 H 422 V 120.5" fill="none" stroke="#57514a" stroke-width="1.2" marker-end="url(#headMuted)" />
-  <rect x="242" y="124" width="113" height="56" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="254" y="147" font-size="12.5" font-weight="600" fill="#1e1c19">增量合并旧词条</text>
-  <text x="254" y="166" font-size="11" fill="#85560f">标出 CONFLICT</text>
-  <rect x="365" y="124" width="113" height="56" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="377" y="147" font-size="12.5" font-weight="600" fill="#1e1c19">新建主题词条</text>
-  <text x="377" y="166" font-size="11" fill="#57514a">标准 Frontmatter</text>
-  <path d="M 298 180 V 194 H 422 V 180" fill="none" stroke="#57514a" stroke-width="1.2" />
-  <path d="M 360 194 V 204.5" fill="none" stroke="#57514a" stroke-width="1.2" marker-end="url(#headMuted)" />
-  <rect x="242" y="208" width="236" height="54" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="256" y="230" font-size="12.5" font-weight="600" fill="#1e1c19">Git 自动留痕 + /wiki organize</text>
-  <text x="256" y="248" font-size="11" fill="#57514a">随时 Diff 回滚 · 定期去重修复内链</text>
-
-  <path d="M 500 141 H 538.5" fill="none" stroke="#1e1c19" stroke-width="1.4" marker-end="url(#headInk)" />
-  <text x="520" y="130" text-anchor="middle" font-size="11" fill="#57514a">消费交付</text>
-
-  <rect x="548" y="0" width="172" height="282" rx="10" fill="#efe8dc" />
-  <text x="562" y="27" font-size="12" font-weight="600" fill="#57514a">查阅、微调与交付</text>
-  <rect x="562" y="46" width="144" height="60" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="576" y="72" font-size="13" font-weight="600" fill="#1e1c19">本地 Web 工作台</text>
-  <text x="576" y="91" font-size="11" fill="#57514a">秒搜 · 内链 · 在线改图</text>
-  <rect x="562" y="124" width="144" height="60" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="576" y="150" font-size="13" font-weight="600" fill="#1e1c19">一键导出 Word</text>
-  <text x="576" y="169" font-size="11" fill="#57514a">矢量 SVG + 高清 PNG</text>
-  <rect x="562" y="202" width="144" height="60" rx="6" fill="#fffdf8" stroke="#d6cdbe" />
-  <text x="576" y="228" font-size="13" font-weight="600" fill="#1e1c19">按需反哺 AI</text>
-  <text x="576" y="247" font-size="11" fill="#57514a">/wiki 查 · 不污染上下文</text>
-
-  <text x="0" y="310" font-size="11" fill="#57514a">纯本地 Markdown + Git · 零第三方 API Key · 三端共享知识资产</text>
-</svg>
-\`\`\`
-
-## 轻量流程图对比（现代美化版 Mermaid · 可一键切手绘风）
-
-\`\`\`mermaid
-flowchart TD
-    A["排查完 Bug / 理清架构"] -->|"/wiki 记住要点"| B{"_index.md 已有词条？"}
-    B -->|"是"| C["增量合并 + 标出 CONFLICT"]
-    B -->|"否"| D["新建 topics/*.md 词条"]
-    C --> E["自动 git commit 留痕"]
-    D --> E
-\`\`\`
-
-> [!TIP] 试试在线改图与双向内链
-> - 悬停在架构图右上角点击 **「编辑图表」** 可分屏修改 Mermaid 并保存；
-> - 点击类似 [[_index]] 或其他词条的 \`[[slug]]\` 标签可以直接在工作台内跳转；
-> - 点击右上角 **「导出 Word」** 会自动嵌入矢量 SVG（Word 2019+/365 右键「转换为形状」即可编辑）及 2x 高清 PNG 兜底图。
-
-## 冲突与演进标注示例
-
-当遇到不同环境或互相矛盾的经验时，AI 不会擅自猜谁对，而是显式标出 \`CONFLICT\` 交给人裁决：
-
-> [!WARNING] CONFLICT (示例：不同环境的超时策略)
-> - **来源 A（${today} / 本地开发环境 / AI 观察）**：建议将连接超时设为 \`30s\` 方便断点调试。
-> - **来源 B（${today} / 生产环境 / 用户决定）**：核心链路连接超时不得超过 \`3s\`，避免雪崩阻塞线程池。
-
-## 关键命令速查
-
-\`\`\`bash
-# 1. 初始化知识库并安装跨三端 /wiki Skill
-mdtool init
-
-# 2. 启动本地知识库工作台
-mdtool serve --open
-
-# 3. 在任意 AI 对话中沉淀、查阅或全库大整理
-/wiki 记住刚才排查 Redis 分布式锁续期失败的根因
-/wiki 查 Redis
-/wiki organize
-\`\`\`
-
-## 支持的表格与排版效果
-
-| 能力 | 本地工作台 | 导出 Word (.docx) |
-| :--- | :--- | :--- |
-| Frontmatter 元信息 | 顶部标签卡片展示 | 清晰摘要信息呈现 |
-| \`[[slug]]\` 双向内链 | 一键跳转到对应词条 | 保留清晰词条引用 |
-| Mermaid 架构图 | 实时渲染 + 分屏在线编辑 | 矢量 SVG + 2x 高清 PNG 双轨嵌入 |
-| 历史变更追溯 | 右上角「更新记录」看 Git Diff | 始终导出最新精炼版本 |
-`;
-        fs.writeFileSync(demoPath, demoContent, 'utf-8');
-      }
+      fs.writeFileSync(indexPath, index, 'utf-8');
+      if (seed) this.copyStarter();
     }
 
     await this.git.ensureRepo();
@@ -406,6 +282,27 @@ mdtool serve --open
     }
 
     return { created };
+  }
+
+  /** Copy the example cards in and list them in _index.md, without committing. */
+  private copyStarter(): StarterCard[] {
+    const slugs = this.getSlugMap();
+    const added = copyStarterCards(this.wikiDir, (slug) => Boolean(slugs[slug]));
+    if (added.length > 0) {
+      const indexPath = path.join(this.wikiDir, '_index.md');
+      const index = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf-8') : '';
+      const listed = [...added].sort((a, b) => Number(a.slug === GUIDE_CARD) - Number(b.slug === GUIDE_CARD));
+      const lines = listed.map((c) => `- [[${c.slug}]] — ${c.claim}（\`${c.path}\`）`);
+      this.writeFileAtomic(indexPath, addIndexLines(index, '## 卡片', lines));
+    }
+    return added;
+  }
+
+  /** Put the example cards that ship with MDTool into this wiki. Nothing that exists is replaced. */
+  async addStarterCards(): Promise<StarterCard[]> {
+    const added = this.copyStarter();
+    if (added.length > 0) await this.git.commitAll(`wiki: 放入 ${added.length} 张示例卡片`);
+    return added;
   }
 
   /** Title, slug and frontmatter of a note's text (`fallbackName` is its file name). */
@@ -432,12 +329,11 @@ mdtool serve --open
   }
 
   /**
-   * Turn an image source written in a note into a path from the wiki root, or nothing when it
-   * does not name an existing image file inside the wiki.
+   * Turn a picture or film source written in a note into a path from the wiki root, or nothing
+   * when it does not name an existing asset file inside the wiki.
    */
-  private resolveCover(docRelPath: string, coverRaw?: string): string | undefined {
-    if (!coverRaw) return undefined;
-    let raw = coverRaw.split(/[?#]/)[0].replace(/\\/g, '/');
+  private resolveAsset(docRelPath: string, source: string): string | undefined {
+    let raw = source.split(/[?#]/)[0].replace(/\\/g, '/');
     try {
       raw = decodeURIComponent(raw);
     } catch {
@@ -451,12 +347,75 @@ mdtool serve --open
     }
     if (joined.split('/').some((seg) => seg.startsWith('.'))) return undefined;
     if (!ASSET_EXTENSIONS.has(path.posix.extname(joined).toLowerCase())) return undefined;
+    return this.isFile(joined) ? joined : undefined;
+  }
+
+  private isFile(relPath: string): boolean {
     try {
-      if (!fs.statSync(path.join(this.wikiDir, joined)).isFile()) return undefined;
+      return fs.statSync(path.join(this.wikiDir, relPath)).isFile();
     } catch {
-      return undefined;
+      return false;
     }
-    return joined;
+  }
+
+  /** The picture that stands for a note in a gallery: its first image, or the cover of its first film. */
+  private resolveCover(docRelPath: string, coverRaw?: string): string | undefined {
+    const asset = coverRaw && this.resolveAsset(docRelPath, coverRaw);
+    if (!asset || !isVideoPath(asset)) return asset || undefined;
+    const poster = posterPathFor(asset);
+    return this.isFile(poster) ? poster : undefined;
+  }
+
+  /** What a card's two sides hold, with its film or picture looked up on disk. */
+  private cardInfo(relPath: string, doc: CachedDoc): CardInfo {
+    const { front, back, media } = (doc.card ??= parseCard(doc.content));
+    const fm = doc.meta.frontmatter;
+    const shared = fm.origin === 'shared';
+    const info: CardInfo = {
+      front,
+      back,
+      set: fm.set || undefined,
+      order: fm.order,
+      by: fm.by || undefined,
+      link: /^https?:\/\/\S+$/i.test(fm.link ?? '') ? fm.link : undefined,
+      updated: fm.updated || undefined,
+      ...(shared ? { sharedFrom: fm.shared_from || UNSIGNED } : {}),
+    };
+    if (!media) return info;
+    const kind: CardMedia['kind'] = isVideoPath(media.src) ? 'video' : 'image';
+    if (/^https?:/i.test(media.src)) {
+      // Someone else's card does not get to make this browser call their server
+      return shared ? { ...info, missing: media.src } : { ...info, media: { path: media.src, kind, alt: media.alt } };
+    }
+    const asset = this.resolveAsset(relPath, media.src);
+    if (!asset) return { ...info, missing: media.src };
+    const cover = kind === 'image' ? asset : posterPathFor(asset);
+    const hasCover = kind === 'image' || this.isFile(cover);
+    const size = hasCover ? this.sizeOf(cover) : undefined;
+    const changed = [asset, ...(hasCover ? [cover] : [])].map((p) => fs.statSync(path.join(this.wikiDir, p)).mtimeMs);
+    return {
+      ...info,
+      media: {
+        path: asset,
+        kind,
+        alt: media.alt,
+        version: Math.round(Math.max(...changed)).toString(36),
+        ...(kind === 'video' && hasCover ? { poster: cover } : {}),
+        ...(size ? { ratio: Math.round((size.width / size.height) * 1000) / 1000 } : {}),
+      },
+    };
+  }
+
+  /** Pixel size of an image in the wiki, read once per version of the file. */
+  private sizeOf(relPath: string): ImageSize | undefined {
+    const full = path.join(this.wikiDir, relPath);
+    const stat = fs.statSync(full);
+    const key = `${stat.mtimeMs}:${stat.size}`;
+    const known = this.sizeCache.get(relPath);
+    if (known?.key === key) return known.size;
+    const size = imageSize(full);
+    this.sizeCache.set(relPath, { key, size });
+    return size;
   }
 
   private extractMeta(filePath: string, fallbackName: string): DocMeta {
@@ -577,6 +536,7 @@ mdtool serve --open
             updatedAt: stat.mtime.toISOString(),
             cover: this.resolveCover(relPath, meta.coverRaw),
             term: meta.term,
+            card: isCardNote(relPath, meta.frontmatter.tags) ? this.cardInfo(relPath, this.loadDoc(fullPath)) : undefined,
           });
         }
       }
@@ -590,6 +550,19 @@ mdtool serve --open
     };
 
     return walk(this.wikiDir);
+  }
+
+  /** Paths of the cards that say they belong to `set`, in the order they give. */
+  cardsInSet(set: string | undefined): string[] {
+    if (!set) return [];
+    return this.collectMarkdownFiles(this.wikiDir)
+      .map((full) => ({
+        path: path.relative(this.wikiDir, full).replace(/\\/g, '/'),
+        fm: this.extractMeta(full, path.basename(full)).frontmatter,
+      }))
+      .filter((c) => c.fm.set === set && isCardNote(c.path, c.fm.tags))
+      .sort((a, b) => (a.fm.order ?? Infinity) - (b.fm.order ?? Infinity) || a.path.localeCompare(b.path))
+      .map((c) => c.path);
   }
 
   readDocument(relPath: string): WikiDocument {
@@ -619,6 +592,7 @@ mdtool serve --open
    * - `createOnly`: fail with 409 `already_exists` instead of replacing an existing file.
    * - `baseVersion`: the `version` the caller last read; fail with 409 `version_conflict`
    *   if the file changed on disk since (e.g. an AI agent wrote to it meanwhile).
+   * - neither: what is on disk is replaced, after going into the Git history if it is not there yet.
    */
   async writeDocument(
     relPath: string,
@@ -646,6 +620,8 @@ mdtool serve --open
           'version_conflict',
         );
       }
+    } else if (exists) {
+      await this.git.commitPaths([normalized], `wiki: ${normalized} 被覆盖前的版本`);
     }
 
     this.writeFileAtomic(fullPath, content);
@@ -733,6 +709,8 @@ mdtool serve --open
     if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
       throw new WikiError(`Document not found: ${normalized}`, 404, 'not_found');
     }
+    // The history is where a deleted note can be found again, so it has to be in there
+    await this.git.commitPaths([normalized], `wiki: ${normalized} 删除前的版本`);
     fs.unlinkSync(fullPath);
     this.docCache.delete(fullPath);
     await this.git.commitAll(`wiki: 删除 ${normalized}`);
@@ -785,6 +763,7 @@ mdtool serve --open
       const lines = content.split(/\r?\n/);
 
       let score = tagQ ? 10 : 0;
+      let lineHits = 0;
       const matches: Array<{ line: number; snippet: string }> = [];
 
       for (const term of terms) {
@@ -801,7 +780,7 @@ mdtool serve --open
           const lowerLine = line.toLowerCase();
           const hitCount = terms.reduce((acc, term) => (lowerLine.includes(term) ? acc + 1 : acc), 0);
           if (hitCount > 0) {
-            score += hitCount * 2;
+            lineHits += hitCount;
             if (matches.length < 4) {
               const trimmed = line.trim();
               matches.push({
@@ -812,6 +791,10 @@ mdtool serve --open
           }
         }
       }
+
+      // However often a long note repeats a word, that counts no more than having it in the title:
+      // the card about it should not come after every long note that mentions it
+      score += Math.min(10, lineHits * 2);
 
       const fullLower = `${lowerTitle}\n${lowerSlug}\n${lowerDesc}\n${docTags.join(' ')}\n${lowerPath}\n${content.toLowerCase()}`;
       const allMatched = terms.every((t) => fullLower.includes(t));
@@ -852,21 +835,7 @@ mdtool serve --open
       }
       assetRelPath = normalized;
     } else {
-      const safeSlug = toSafeSegment(topicSlug, 'misc');
-      const isExcalidrawSvg = filename.toLowerCase().endsWith('.excalidraw.svg');
-      const plainExt = path.extname(filename).toLowerCase() || '.png';
-      // Assets are served from the app's own origin: only image types may be stored,
-      // never something a browser would open as a page (.html etc.).
-      if (!isExcalidrawSvg && !ASSET_EXTENSIONS.has(plainExt)) {
-        throw new WikiError(`不支持的图片类型：${plainExt}`, 400, 'invalid_asset_type');
-      }
-      const ext = isExcalidrawSvg ? '.excalidraw.svg' : plainExt;
-      const rawBase = isExcalidrawSvg
-        ? filename.slice(0, -'.excalidraw.svg'.length)
-        : path.basename(filename, path.extname(filename));
-      const baseName = toSafeSegment(rawBase, 'diagram');
-      const finalName = `${baseName}-${Date.now().toString(36)}${ext}`;
-      assetRelPath = `assets/${safeSlug}/${finalName}`;
+      assetRelPath = this.newAssetPath(topicSlug, filename);
     }
 
     const fullPath = this.resolveSafePath(assetRelPath);
@@ -892,24 +861,89 @@ mdtool serve --open
     };
   }
 
-  getStats(): { totalDocs: number; totalAssets: number; wikiDir: string } {
-    const docs = this.collectMarkdownFiles(this.wikiDir);
+  /** A fresh name under assets/<topic>/ for an uploaded file. */
+  private newAssetPath(topicSlug: string, filename: string): string {
+    const isExcalidrawSvg = filename.toLowerCase().endsWith('.excalidraw.svg');
+    const plainExt = path.extname(filename).toLowerCase() || '.png';
+    // Assets are served from the app's own origin: only pictures and films may be stored,
+    // never something a browser would open as a page (.html etc.).
+    if (!isExcalidrawSvg && !ASSET_EXTENSIONS.has(plainExt)) {
+      throw new WikiError(`不支持的文件类型：${plainExt}`, 400, 'invalid_asset_type');
+    }
+    const ext = isExcalidrawSvg ? '.excalidraw.svg' : plainExt;
+    const rawBase = isExcalidrawSvg
+      ? filename.slice(0, -'.excalidraw.svg'.length)
+      : path.basename(filename, path.extname(filename));
+    const baseName = toSafeSegment(rawBase, 'diagram');
+    return `assets/${toSafeSegment(topicSlug, 'misc')}/${baseName}-${Date.now().toString(36)}${ext}`;
+  }
+
+  /**
+   * Store an uploaded picture or film, streamed to disk (a film does not fit in a JSON body).
+   * Nothing is committed here: the card that shows the file is saved right after, and that commit
+   * takes both. With `coverOf`, the upload becomes the cover of a film already stored: the JPEG
+   * beside it under the same name.
+   */
+  async saveUpload(
+    topicSlug: string,
+    filename: string,
+    data: Readable,
+    options: { coverOf?: string } = {},
+  ): Promise<{ assetRelPath: string; url: string }> {
+    let assetRelPath: string;
+    if (options.coverOf) {
+      const film = this.normalizeRelPath(options.coverOf);
+      if (!film.startsWith('assets/') || !isVideoPath(film) || !this.isFile(film)) {
+        throw new WikiError(`没有这段视频：${options.coverOf}`, 400, 'invalid_asset_path');
+      }
+      assetRelPath = posterPathFor(film);
+    } else {
+      assetRelPath = this.newAssetPath(topicSlug, filename);
+    }
+
+    const fullPath = this.resolveSafePath(assetRelPath);
+    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+    const partial = `${fullPath}.${process.pid}.tmp`;
+    let bytes = 0;
+    const counted = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        bytes += chunk.length;
+        if (bytes <= MAX_UPLOAD_BYTES) done(null, chunk);
+        else done(new WikiError(`文件超过 ${formatBytes(MAX_UPLOAD_BYTES)}，先压缩一下再放进来`, 413, 'asset_too_large'));
+      },
+    });
+    try {
+      await pipeline(data, counted, fs.createWriteStream(partial));
+      if (bytes === 0) throw new WikiError('文件是空的', 400, 'empty_asset');
+      fs.renameSync(partial, fullPath);
+    } catch (err) {
+      fs.rmSync(partial, { force: true });
+      throw err;
+    }
+    return { assetRelPath, url: `/wiki-assets/${assetRelPath}` };
+  }
+
+  getStats(): WikiStats {
+    const stats: WikiStats = { totalDocs: 0, totalCards: 0, totalNotes: 0, written: 0, totalAssets: 0, wikiDir: this.wikiDir };
+    for (const full of this.collectMarkdownFiles(this.wikiDir)) {
+      const relPath = path.relative(this.wikiDir, full).replace(/\\/g, '/');
+      const { tags, source } = this.extractMeta(full, path.basename(full)).frontmatter;
+      stats.totalDocs++;
+      if (relPath === '_index.md') continue;
+      if (isCardNote(relPath, tags)) stats.totalCards++;
+      else stats.totalNotes++;
+      if (source !== STARTER_SOURCE) stats.written++;
+    }
     const assetsDir = path.join(this.wikiDir, 'assets');
-    let totalAssets = 0;
     const countFiles = (dir: string) => {
       if (!fs.existsSync(dir)) return;
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) countFiles(full);
-        else totalAssets++;
+        else stats.totalAssets++;
       }
     };
     countFiles(assetsDir);
-
-    return {
-      totalDocs: docs.length,
-      totalAssets,
-      wikiDir: this.wikiDir,
-    };
+    return stats;
   }
 }

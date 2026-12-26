@@ -25,13 +25,16 @@ export function findSkillTemplatePath(): string {
   return found;
 }
 
+/** The folder this copy of MDTool lives in, with skills/ and starter/ under it. */
+const programDir = () => path.resolve(path.dirname(findSkillTemplatePath()), '..', '..');
+
 /**
  * An absolute command that runs this copy of the `mdtool` CLI from any folder and any agent's
  * shell (no reliance on PATH): this Node binary plus the built CLI, or tsx plus the source when
  * the project has not been built.
  */
 export function resolveCliCommand(): string {
-  const root = path.resolve(path.dirname(findSkillTemplatePath()), '..', '..');
+  const root = programDir();
   const quote = (p: string) => `"${p}"`;
   const built = path.join(root, 'dist', 'cli', 'index.js');
   if (fs.existsSync(built)) return `${quote(process.execPath)} ${quote(built)}`;
@@ -70,10 +73,10 @@ export function getSkillTargets(): SkillTarget[] {
 }
 
 /**
- * Install the skill into each agent's skills folder: SKILL.md with its placeholders filled in
- * ({{WIKI_DIR}}, {{SKILL_DIR}} = the folder it lands in, {{MDTOOL_CLI}} = an absolute command
- * for the CLI), plus the files that sit beside it in skills/wiki/ (such as the explainer
- * template), copied as they are.
+ * Install the skill into each agent's skills folder: every .md file of skills/wiki/ with its
+ * placeholders filled in ({{WIKI_DIR}}, {{SKILL_DIR}} = the folder it lands in, {{MDTOOL_DIR}} =
+ * this program's own folder, {{MDTOOL_CLI}} = an absolute command for the CLI), and the other files
+ * beside them (the film stage, the explainer template) copied as they are.
  */
 export function installWikiSkill(
   wikiDir: string,
@@ -81,25 +84,29 @@ export function installWikiSkill(
   targets: SkillTarget[] = getSkillTargets(),
   cliCommand: string = resolveCliCommand(),
 ): string[] {
-  const templatePath = findSkillTemplatePath();
-  const sourceDir = path.dirname(templatePath);
-  const rawTemplate = fs.readFileSync(templatePath, 'utf-8');
-  const companions = fs
+  const sourceDir = path.dirname(findSkillTemplatePath());
+  const files = fs
     .readdirSync(sourceDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name !== 'SKILL.md' && !entry.name.startsWith('.'))
+    .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
     .map((entry) => entry.name);
 
   const installed: string[] = [];
   for (const target of targets) {
     if (target.alwaysInstall || installAll || fs.existsSync(target.detectDir)) {
       const destDir = path.dirname(target.destFile);
-      const rendered = rawTemplate
-        .replaceAll('{{WIKI_DIR}}', wikiDir.replace(/\\/g, '/'))
-        .replaceAll('{{SKILL_DIR}}', destDir.replace(/\\/g, '/'))
-        .replaceAll('{{MDTOOL_CLI}}', cliCommand);
+      const fill = (text: string) =>
+        text
+          .replaceAll('{{WIKI_DIR}}', wikiDir.replace(/\\/g, '/'))
+          .replaceAll('{{SKILL_DIR}}', destDir.replace(/\\/g, '/'))
+          .replaceAll('{{MDTOOL_DIR}}', programDir().replace(/\\/g, '/'))
+          .replaceAll('{{MDTOOL_CLI}}', cliCommand);
       fs.mkdirSync(destDir, { recursive: true });
-      fs.writeFileSync(target.destFile, rendered, 'utf-8');
-      for (const name of companions) fs.copyFileSync(path.join(sourceDir, name), path.join(destDir, name));
+      for (const name of files) {
+        const from = path.join(sourceDir, name);
+        const to = path.join(destDir, name);
+        if (name.endsWith('.md')) fs.writeFileSync(to, fill(fs.readFileSync(from, 'utf-8')), 'utf-8');
+        else fs.copyFileSync(from, to);
+      }
       installed.push(`${target.label}: ${target.destFile}`);
     }
   }

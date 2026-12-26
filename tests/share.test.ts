@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test';
 import { ASSET_CSP, EXPLAINER_CSP } from '../src/shared/explainer.ts';
 import { FRONTMATTER_RE, parseFrontmatter } from '../src/shared/frontmatter.ts';
 import { PACK_FORMAT, PACK_LIMITS, type NotePackFile, type PackSummary } from '../src/shared/notePack.ts';
+import { addIndexLines } from '../src/server/wikiContent.ts';
 import type { WikiService as WikiServiceType } from '../src/server/wikiService.ts';
 
 /**
@@ -652,12 +653,12 @@ test('the commit holds only the paths the import wrote', async () => {
 
 test('_index.md gets a targeted edit under 收到的分享', () => {
   const index = '# 地图\n\n## 工作流\n- [[a]] — A\n\n## 收到的分享\n\n- [[old]] — 旧的\n\n## 其他\n- [[b]] — B\n';
-  const next = share.addIndexLines(index, ['- [[new]] — 新的']);
+  const next = addIndexLines(index, share.SHARED_INDEX_HEADING, ['- [[new]] — 新的']);
   assert.equal(next, '# 地图\n\n## 工作流\n- [[a]] — A\n\n## 收到的分享\n\n- [[old]] — 旧的\n- [[new]] — 新的\n\n## 其他\n- [[b]] — B\n');
-  assert.equal(share.addIndexLines(next, ['- [[new]] — 新的']), next);
-  assert.equal(share.addIndexLines('# 地图\n', ['- x']), '# 地图\n\n## 收到的分享\n\n- x\n');
-  assert.equal(share.addIndexLines('# 地图', ['- x']), '# 地图\n\n## 收到的分享\n\n- x\n');
-  assert.equal(share.addIndexLines('## 收到的分享\n', ['- x']), '## 收到的分享\n\n- x\n');
+  assert.equal(addIndexLines(next, share.SHARED_INDEX_HEADING, ['- [[new]] — 新的']), next);
+  assert.equal(addIndexLines('# 地图\n', share.SHARED_INDEX_HEADING, ['- x']), '# 地图\n\n## 收到的分享\n\n- x\n');
+  assert.equal(addIndexLines('# 地图', share.SHARED_INDEX_HEADING, ['- x']), '# 地图\n\n## 收到的分享\n\n- x\n');
+  assert.equal(addIndexLines('## 收到的分享\n', share.SHARED_INDEX_HEADING, ['- x']), '## 收到的分享\n\n- x\n');
 });
 
 test('the organizer cannot merge a shared note or drop its provenance', async () => {
@@ -715,8 +716,8 @@ test('HTTP: import stages and previews, staged assets carry the asset CSP, the o
     assert.equal((await post('/api/share/import', text, evil)).status, 403);
     assert.equal((await post(`/api/share/inbox/${summary.id}/save`, '{}', evil)).status, 403);
     assert.equal((await fetch(`${base}/api/share/inbox/${summary.id}`, { method: 'DELETE', headers: evil })).status, 403);
-    assert.equal((await post('/api/share/plan', JSON.stringify({ path: 'topics/getting-started.md' }), evil)).status, 403);
-    assert.equal((await post('/api/share/export', JSON.stringify({ path: 'topics/getting-started.md' }), evil)).status, 403);
+    assert.equal((await post('/api/share/plan', JSON.stringify({ path: 'topics/cards/one-card-one-idea.md' }), evil)).status, 403);
+    assert.equal((await post('/api/share/export', JSON.stringify({ path: 'topics/cards/one-card-one-idea.md' }), evil)).status, 403);
     // fetch() cannot forge Host; a DNS-rebinding page would send its own name there
     const rebindStatus = await new Promise<number>((resolve, reject) => {
       const req = http.get(
@@ -756,9 +757,9 @@ test('HTTP: import stages and previews, staged assets carry the asset CSP, the o
     assert.equal(fs.existsSync(path.join(inbox, again.id!)), false);
 
     // Export over HTTP remembers the signature in MDTool's config (never in the wiki)
-    const exp = await post('/api/share/export', JSON.stringify({ path: 'topics/getting-started.md', from: 'Carol' }));
+    const exp = await post('/api/share/export', JSON.stringify({ path: 'topics/cards/one-card-one-idea.md', from: 'Carol' }));
     assert.equal(exp.status, 200);
-    assert.match(exp.headers.get('content-disposition') || '', /getting-started\.mdpack/);
+    assert.match(exp.headers.get('content-disposition') || '', /one-card-one-idea\.mdpack/);
     const config = JSON.parse(fs.readFileSync(path.join(process.env.MDTOOL_HOME!, 'config.json'), 'utf-8'));
     assert.equal(config.shareSignature, 'Carol');
     assert.equal(config.wikiDir, undefined);

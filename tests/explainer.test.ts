@@ -46,24 +46,36 @@ test('only an explainer file may run script, and never with the network or the a
   assert.match(ASSET_CSP, /^sandbox;/);
 });
 
-test('installing the skill fills in its folder and copies the explainer template beside it', () => {
+test('installing the skill fills in its pages and copies the files they name beside them', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mdtool-skill-'));
   try {
-    const destFile = path.join(home, 'agent', 'skills', 'wiki', 'SKILL.md');
+    const dir = path.join(home, 'agent', 'skills', 'wiki');
     const installed = installWikiSkill('/tmp/some-wiki', false, [
-      { label: 'test agent', destFile, alwaysInstall: true, detectDir: home },
+      { label: 'test agent', destFile: path.join(dir, 'SKILL.md'), alwaysInstall: true, detectDir: home },
       { label: 'absent agent', destFile: path.join(home, 'no', 'SKILL.md'), alwaysInstall: false, detectDir: path.join(home, 'missing') },
     ]);
     assert.equal(installed.length, 1);
-    const skill = fs.readFileSync(destFile, 'utf-8');
-    assert.doesNotMatch(skill, /\{\{(WIKI_DIR|SKILL_DIR)\}\}/);
-    assert.ok(skill.includes('/tmp/some-wiki'));
-    assert.ok(skill.includes(`${path.dirname(destFile).replace(/\\/g, '/')}/explainer-template.html`));
-    assert.equal(
-      fs.readFileSync(path.join(path.dirname(destFile), 'explainer-template.html'), 'utf-8'),
-      fs.readFileSync(path.join(path.dirname(findSkillTemplatePath()), 'explainer-template.html'), 'utf-8'),
-    );
     assert.equal(fs.existsSync(path.join(home, 'no')), false);
+
+    const here = `${dir.replace(/\\/g, '/')}/`;
+    /** The files of the skill's own folder that one of its pages sends the reader to. */
+    const named = (page: string) => {
+      const text = fs.readFileSync(path.join(dir, page), 'utf-8');
+      assert.doesNotMatch(text, /\{\{[A-Z_]+\}\}/, page);
+      return new Set(text.split(here).slice(1).map((rest) => rest.match(/^[\w.-]*\w/)?.[0]));
+    };
+    assert.deepEqual([...named('SKILL.md')].sort(), ['explainer.md', 'film-stage.html', 'long-note.md']);
+    assert.deepEqual([...named('explainer.md')].sort(), ['explainer-template.html', 'long-note.md']);
+    assert.deepEqual([...named('long-note.md')].sort(), ['SKILL.md', 'explainer.md']);
+    const source = path.dirname(findSkillTemplatePath());
+    for (const name of ['film-stage.html', 'explainer-template.html']) {
+      assert.equal(fs.readFileSync(path.join(dir, name), 'utf-8'), fs.readFileSync(path.join(source, name), 'utf-8'));
+    }
+
+    const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8');
+    assert.ok(skill.includes('/tmp/some-wiki'));
+    const examples = skill.match(/`([^`]+)\/\*\/film\.js`/)?.[1];
+    assert.ok(examples && fs.existsSync(path.join(examples, 'one-card-one-idea', 'film.js')), 'the example scripts are where the skill says');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

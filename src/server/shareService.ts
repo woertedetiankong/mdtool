@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isExplainerPath } from '../shared/explainer.js';
-import { FRONTMATTER_RE, localDateString, parseFrontmatter } from '../shared/frontmatter.js';
+import { FRONTMATTER_RE, localDateString, parseFrontmatter, yamlScalar } from '../shared/frontmatter.js';
 import {
   PACK_FORMAT,
   PACK_LIMITS,
@@ -17,9 +17,10 @@ import {
   type PackSaveResult,
   type PackSummary,
 } from '../shared/notePack.js';
+import { ASSET_EXTENSIONS, isVideoPath, posterPathFor } from '../shared/media.js';
 import { INBOX_DIR } from './config.js';
-import { rewriteWikiLinks, wikiLinkRefs } from './wikiContent.js';
-import { ASSET_EXTENSIONS, WikiError, type WikiService } from './wikiService.js';
+import { addIndexLines, rewriteWikiLinks, wikiLinkRefs } from './wikiContent.js';
+import { WikiError, type WikiService } from './wikiService.js';
 
 /**
  * Note packs (see src/shared/notePack.ts): building one from a note, and taking one in.
@@ -79,7 +80,7 @@ export function checkNotePath(raw: unknown): string {
   return p;
 }
 
-/** An asset path a pack may carry: an image type the upload route accepts, or an explainer, under assets/. */
+/** An asset path a pack may carry: a picture or film the upload route accepts, or an explainer, under assets/. */
 export function checkAssetPath(raw: unknown): string {
   const p = checkRelPath(raw, '资源');
   const segs = p.split('/');
@@ -288,10 +289,11 @@ export function buildExport(
   const mainMeta = wiki.parseMeta(mainContent, path.posix.basename(mainPath));
   const slugMap = wiki.getSlugMap();
 
-  // Notes the picked note links to that exist here and could travel with it
+  // Notes that exist here and could travel with it: the rest of a card's set, and what it links to
   const linked = new Map<string, { ref: string; path: string }>();
   const cannotTravel = new Map<string, string>();
-  for (const ref of wikiLinkRefs(mainContent)) {
+  const siblings = wiki.cardsInSet(mainMeta.frontmatter.set).map((p) => p.replace(/\.md$/i, '').toLowerCase());
+  for (const ref of new Set([...siblings, ...wikiLinkRefs(mainContent)])) {
     const target = slugMap[ref];
     if (!target || target === mainPath || linked.has(target)) continue;
     try {
@@ -312,7 +314,7 @@ export function buildExport(
     const key = String(w).trim().replace(/\\/g, '/').toLowerCase();
     const target = slugMap[key] || slugMap[key.replace(/\.md$/i, '')];
     if (!target || !linked.has(target)) {
-      throw new WikiError(`「${w}」不是 ${mainPath} 用 [[…]] 链接到的笔记`, 400, 'not_linked');
+      throw new WikiError(`「${w}」不是 ${mainPath} 用 [[…]] 链接到的笔记，也不是同一组的卡片`, 400, 'not_linked');
     }
     wanted.add(target);
   }
@@ -343,6 +345,13 @@ export function buildExport(
         continue;
       }
       assets.set(pathKey(assetPath), { path: assetPath, data: fs.readFileSync(full) });
+      // A film travels with its cover, which the note does not name
+      if (!isVideoPath(assetPath)) continue;
+      const cover = posterPathFor(assetPath);
+      const coverFull = wiki.resolveSafePath(cover);
+      if (!assets.has(pathKey(cover)) && isPlainFileInside(wiki.wikiDir, coverFull)) {
+        assets.set(pathKey(cover), { path: cover, data: fs.readFileSync(coverFull) });
+      }
     }
   }
 
@@ -514,9 +523,13 @@ export function validatePack(raw: unknown): ValidatedPack {
     return { path: assetPath, data };
   });
 
-  // Every asset must be one the notes show: nothing rides along unseen
+  // Every asset must be one the notes show (or the cover of a film they show): nothing rides along unseen
   const referenced = new Set(
-    notes.flatMap((n) => findAssetRefs(n.content, n.path).map((r) => pathKey(r.target))),
+    notes.flatMap((n) =>
+      findAssetRefs(n.content, n.path).flatMap(({ target }) =>
+        isVideoPath(target) ? [pathKey(target), pathKey(posterPathFor(target))] : [pathKey(target)],
+      ),
+    ),
   );
   for (const a of assets) {
     if (!referenced.has(pathKey(a.path))) {
@@ -580,21 +593,13 @@ function serializePack(pack: ValidatedPack): string {
 // Provenance and _index.md
 // ------------------------------------------------------------------------------------------
 
-/** A YAML scalar our parser and YAML parsers read the same way: plain when that is safe, else JSON-quoted. */
-function yamlScalar(value: string): string {
-  return /^[\p{L}\p{N}_][\p{L}\p{N}_.\- ]*$/u.test(value) &&
-    value === value.trim() &&
-    !/^(true|false|yes|no|on|off|null|y|n|[\d.+-].*)$/i.test(value)
-    ? value
-    : JSON.stringify(value);
-}
-
 /**
  * Write who a received note came from into its frontmatter.
  *
  * The incoming frontmatter is never copied: the importer writes the whole block itself from the
- * fields MDTool knows (description, tags, updated, source; one clean line each), with `name` set
- * to the file stem it is saved under and `origin` / `shared_from` / `shared_received` last.
+ * fields MDTool knows (description, tags, updated, source, and a card's set, order, by and link;
+ * one clean line each), with `name` set to the file stem it is saved under and `origin` /
+ * `shared_from` / `shared_received` last.
  * Anything else the sender put there, including their own provenance fields, is dropped.
  *
  * The result is then read back with the same parser the app uses. If it does not say exactly
@@ -626,6 +631,13 @@ export function applyProvenance(
   if (incoming.updated && /^\d{4}-\d{2}-\d{2}$/.test(incoming.updated)) lines.push(`updated: ${incoming.updated}`);
   const source = printable(incoming.source ?? '', 120);
   if (source) lines.push(`source: ${JSON.stringify(source)}`);
+  const set = printable(incoming.set ?? '', 60);
+  if (set) lines.push(`set: ${JSON.stringify(set)}`);
+  if (set && Number.isInteger(incoming.order)) lines.push(`order: ${incoming.order}`);
+  const by = printable(incoming.by ?? '', 80);
+  if (by) lines.push(`by: ${JSON.stringify(by)}`);
+  const link = printable(incoming.link ?? '', 500);
+  if (/^https?:\/\/\S+$/i.test(link)) lines.push(`link: ${JSON.stringify(link)}`);
 
   const holds = (out: string) => {
     const fm = parseFrontmatter(out).frontmatter;
@@ -648,35 +660,6 @@ export const SHARED_INDEX_HEADING = '## 收到的分享';
 
 /** Text from a pack made safe for one _index.md line: no links, code, HTML or line breaks. */
 const indexText = (text: string, max: number) => printable(text.replace(/[[\]`<>|]/g, ''), max);
-
-/**
- * Add `lines` at the end of the `## 收到的分享` section (creating it at the end of the file when
- * missing). Nothing else in the file changes; lines already present are not repeated.
- */
-export function addIndexLines(index: string, lines: string[]): string {
-  const eol = index.includes('\r\n') ? '\r\n' : '\n';
-  const rows = index.split(/\r?\n/);
-  const fresh = lines.filter((l) => !rows.includes(l));
-  if (fresh.length === 0) return index;
-  const heading = rows.findIndex((r) => r.trim() === SHARED_INDEX_HEADING);
-  if (heading < 0) {
-    const sep = index === '' ? '' : index.endsWith('\n') ? (index.trim() ? eol : '') : eol + eol;
-    return `${index}${sep}${SHARED_INDEX_HEADING}${eol}${eol}${fresh.join(eol)}${eol}`;
-  }
-  let end = rows.length;
-  for (let i = heading + 1; i < rows.length; i++) {
-    if (/^#{1,2}\s/.test(rows[i])) {
-      end = i;
-      break;
-    }
-  }
-  let at = heading + 1;
-  for (let i = heading + 1; i < end; i++) if (rows[i].trim()) at = i + 1;
-  const insert = at === heading + 1 ? ['', ...fresh] : [...fresh];
-  if (at < rows.length && at === end) insert.push('');
-  rows.splice(at, 0, ...insert);
-  return rows.join(eol);
-}
 
 // ------------------------------------------------------------------------------------------
 // Planning and saving
@@ -773,34 +756,37 @@ function planSave(wiki: WikiService, pack: ValidatedPack, received: string): Sav
     }
   }
 
+  // A film finds its cover by name, so the two are always placed (and renamed) together
+  const filmsFirst = [...pack.assets].sort((a, b) => Number(isVideoPath(b.path)) - Number(isVideoPath(a.path)));
+  const placed = new Set<string>();
   const takenAssets = new Set<string>();
-  const assets = pack.assets.map((asset) => {
-    const full = wiki.resolveSafePath(asset.path);
-    let status: IncomingAssetStatus = 'new';
-    let savePath = asset.path;
-    if (fs.existsSync(full)) {
-      let same = false;
-      try {
-        same = fs.lstatSync(full).isFile() && fs.readFileSync(full).equals(asset.data);
-      } catch {
-        same = false;
-      }
-      if (same) status = 'same';
-      else {
-        status = 'renamed';
-        for (let n = 2; ; n++) {
-          const candidate = numberedAssetPath(asset.path, n);
-          if (!exists(candidate) && !takenAssets.has(pathKey(candidate))) {
-            savePath = candidate;
-            break;
-          }
-          if (n > 999) throw new WikiError(`找不到可用的新文件名：${asset.path}`, 409, 'no_free_name');
-        }
-      }
+  const differs = (rel: string, data: Buffer) => {
+    const full = wiki.resolveSafePath(rel);
+    try {
+      return fs.existsSync(full) && !(fs.lstatSync(full).isFile() && fs.readFileSync(full).equals(data));
+    } catch {
+      return true;
     }
-    takenAssets.add(pathKey(savePath));
-    return { path: asset.path, savePath, status, data: asset.data };
-  });
+  };
+  const assets: SavePlan['assets'] = [];
+  for (const asset of filmsFirst) {
+    if (placed.has(pathKey(asset.path))) continue;
+    const coverKey = isVideoPath(asset.path) ? pathKey(posterPathFor(asset.path)) : '';
+    const cover = placed.has(coverKey) ? undefined : pack.assets.find((a) => pathKey(a.path) === coverKey);
+    const clash = differs(asset.path, asset.data) || (cover !== undefined && differs(cover.path, cover.data));
+    let savePath = asset.path;
+    for (let n = 2; clash; n++) {
+      if (n > 999) throw new WikiError(`找不到可用的新文件名：${asset.path}`, 409, 'no_free_name');
+      savePath = numberedAssetPath(asset.path, n);
+      const wanted = cover ? [savePath, posterPathFor(savePath)] : [savePath];
+      if (wanted.every((p) => !exists(p) && !takenAssets.has(pathKey(p)))) break;
+    }
+    for (const [file, to] of cover ? ([[asset, savePath], [cover, posterPathFor(savePath)]] as const) : ([[asset, savePath]] as const)) {
+      placed.add(pathKey(file.path));
+      takenAssets.add(pathKey(to));
+      assets.push({ path: file.path, savePath: to, status: clash ? 'renamed' : exists(file.path) ? 'same' : 'new', data: file.data });
+    }
+  }
   const renamed = new Map(
     assets.filter((a) => a.status === 'renamed').map((a) => [pathKey(a.path), a.savePath] as const),
   );
@@ -929,7 +915,7 @@ export async function savePack(
     );
     const indexPath = wiki.resolveSafePath('_index.md');
     const indexBefore = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf-8') : '';
-    const nextIndex = addIndexLines(indexBefore, lines);
+    const nextIndex = addIndexLines(indexBefore, SHARED_INDEX_HEADING, lines);
     if (nextIndex !== indexBefore) {
       wiki.writeDocumentFile('_index.md', nextIndex);
       indexChanged = true;
