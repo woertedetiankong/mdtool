@@ -13,10 +13,6 @@ export interface TreeNode {
   path: string;
   type: 'file' | 'folder';
   updatedAt?: string;
-  /** First local image the note shows, as a path from the wiki root. */
-  cover?: string;
-  /** What a training-phenomenon entry calls the phenomenon. */
-  term?: string;
   /** Set when the note is a card: what its two sides hold. */
   card?: CardInfo;
   children?: TreeNode[];

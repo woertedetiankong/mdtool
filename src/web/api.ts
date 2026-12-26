@@ -137,24 +137,6 @@ export const api = {
     return request('/api/cards/starter', { method: 'POST' });
   },
 
-  saveExcalidrawSvg(params: {
-    topicSlug: string;
-    svgText: string;
-    filename?: string;
-    overwritePath?: string;
-  }): Promise<{ assetRelPath: string; url: string }> {
-    return request('/api/assets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        topicSlug: params.topicSlug,
-        filename: params.filename || 'whiteboard.excalidraw.svg',
-        textContent: params.svgText,
-        overwritePath: params.overwritePath,
-      }),
-    });
-  },
-
   getGitHistory(path?: string, limit = 30): Promise<{ commits: GitCommitSummary[] }> {
     const params = new URLSearchParams({ limit: String(limit) });
     if (path) params.set('path', path);

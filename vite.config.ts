@@ -22,9 +22,6 @@ const apiTarget = `http://127.0.0.1:${apiPort()}`;
 
 export default defineConfig({
   plugins: [react()],
-  define: {
-    'process.env.IS_PREACT': JSON.stringify('false'),
-  },
   build: {
     outDir: 'dist/web',
     emptyOutDir: true,

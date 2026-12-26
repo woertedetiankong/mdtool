@@ -192,7 +192,6 @@ test('the tree says what a card shows: its film, the cover beside it, and the sh
     poster: 'assets/turn-it-off/film.jpg',
     ratio: 1.778,
   });
-  assert.equal(card.cover, 'assets/turn-it-off/film.jpg');
   assert.equal(card.card?.set, '修东西');
   assert.equal(card.card?.order, 2);
   assert.equal(card.card?.link, 'https://example.com/thread');

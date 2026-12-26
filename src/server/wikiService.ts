@@ -5,7 +5,6 @@ import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isCardNote, parseCard, type CardInfo, type CardMedia, type CardParts } from '../shared/card.js';
 import { detectConflictMarker, parseFrontmatter, type DocFrontmatter } from '../shared/frontmatter.js';
-import { isExplainerPath } from '../shared/explainer.js';
 import { ASSET_EXTENSIONS, MAX_UPLOAD_BYTES, isVideoPath, posterPathFor } from '../shared/media.js';
 import { UNSIGNED, formatBytes } from '../shared/notePack.js';
 import { addIndexLines, rewriteWikiLinks } from './wikiContent.js';
@@ -57,10 +56,6 @@ export interface TreeNode {
   path: string; // POSIX relative path e.g. "_index.md" or "topics/backend/redis.md"
   type: 'file' | 'folder';
   updatedAt?: string;
-  /** First local image the note shows, as a path from the wiki root (the gallery's thumbnail). */
-  cover?: string;
-  /** What a training-phenomenon entry calls the phenomenon (first line under its name heading). */
-  term?: string;
   /** Set when the note is a card (see src/shared/card.ts): what its two sides hold. */
   card?: CardInfo;
   children?: TreeNode[];
@@ -91,55 +86,6 @@ export interface DocMeta {
   slug: string;
   frontmatter: DocFrontmatter;
   hasConflict: boolean;
-  /** Source of the first local image, exactly as the note writes it (relative to the note). */
-  coverRaw?: string;
-  term?: string;
-}
-
-/** A line of prose reduced to the name it opens with: no list marker or emphasis, first sentence only. */
-function cleanTerm(line: string): string | undefined {
-  const text = line
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
-    .replace(/\*\*|__|`/g, '')
-    .replace(/(^|[^\w*])\*([^*]+)\*/g, '$1$2')
-    .trim();
-  const firstSentence = text.split(/[。；;]|\.(?:\s|$)/)[0].trim();
-  return firstSentence.slice(0, 40) || undefined;
-}
-
-/**
- * What the phenomenon gallery shows for a note besides its title: the first local image, and
- * the first line under a "名字" / "Name" heading. Code fences are skipped.
- */
-function extractGalleryMeta(body: string): { coverRaw?: string; term?: string } {
-  let coverRaw: string | undefined;
-  let term: string | undefined;
-  let inFence = false;
-  let inNameSection = false;
-  let nameSeen = false;
-  for (const line of body.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    if (!coverRaw) {
-      const img = line.match(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?/);
-      if (img && !/^(https?:|data:)/i.test(img[1]) && !isExplainerPath(img[1])) coverRaw = img[1];
-    }
-    const heading = line.match(/^#{1,6}\s+(.+?)\s*#*$/);
-    if (heading) {
-      inNameSection = !nameSeen && /^(名字|name)$/i.test(heading[1].trim());
-      nameSeen = nameSeen || inNameSection;
-      continue;
-    }
-    if (inNameSection && line.trim()) {
-      term = cleanTerm(line);
-      inNameSection = false;
-    }
-    if (coverRaw && nameSeen && !inNameSection) break;
-  }
-  return { coverRaw, term };
 }
 
 interface CachedDoc {
@@ -322,10 +268,10 @@ ${start}
       if (inFence) continue;
       const match = line.match(/^#\s+(.+?)\s*#*$/);
       if (match) {
-        return { title: match[1].trim(), slug, frontmatter, hasConflict, ...extractGalleryMeta(body) };
+        return { title: match[1].trim(), slug, frontmatter, hasConflict };
       }
     }
-    return { title: stem, slug, frontmatter, hasConflict, ...extractGalleryMeta(body) };
+    return { title: stem, slug, frontmatter, hasConflict };
   }
 
   /**
@@ -356,14 +302,6 @@ ${start}
     } catch {
       return false;
     }
-  }
-
-  /** The picture that stands for a note in a gallery: its first image, or the cover of its first film. */
-  private resolveCover(docRelPath: string, coverRaw?: string): string | undefined {
-    const asset = coverRaw && this.resolveAsset(docRelPath, coverRaw);
-    if (!asset || !isVideoPath(asset)) return asset || undefined;
-    const poster = posterPathFor(asset);
-    return this.isFile(poster) ? poster : undefined;
   }
 
   /** What a card's two sides hold, with its film or picture looked up on disk. */
@@ -534,8 +472,6 @@ ${start}
             path: relPath,
             type: 'file',
             updatedAt: stat.mtime.toISOString(),
-            cover: this.resolveCover(relPath, meta.coverRaw),
-            term: meta.term,
             card: isCardNote(relPath, meta.frontmatter.tags) ? this.cardInfo(relPath, this.loadDoc(fullPath)) : undefined,
           });
         }
@@ -816,65 +752,15 @@ ${start}
     return results.sort((a, b) => b.score - a.score).slice(0, 30);
   }
 
-  async saveAsset(
-    topicSlug: string,
-    filename: string,
-    base64Data?: string,
-    options?: { textContent?: string; overwritePath?: string },
-  ): Promise<{ assetRelPath: string; url: string }> {
-    let assetRelPath: string;
-
-    if (options?.overwritePath) {
-      const normalized = this.normalizeRelPath(options.overwritePath);
-      if (!normalized.startsWith('assets/') || !/\.excalidraw\.svg$/i.test(normalized)) {
-        throw new WikiError(
-          'Only .excalidraw.svg files inside assets/ can be overwritten',
-          400,
-          'invalid_asset_path',
-        );
-      }
-      assetRelPath = normalized;
-    } else {
-      assetRelPath = this.newAssetPath(topicSlug, filename);
-    }
-
-    const fullPath = this.resolveSafePath(assetRelPath);
-    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
-
-    if (typeof options?.textContent === 'string') {
-      fs.writeFileSync(fullPath, options.textContent, 'utf-8');
-    } else if (base64Data) {
-      const cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
-      fs.writeFileSync(fullPath, Buffer.from(cleanBase64, 'base64'));
-    } else {
-      throw new Error('Missing asset payload');
-    }
-
-    const commitMsg = options?.overwritePath
-      ? `wiki: 更新白板图 ${assetRelPath}`
-      : `wiki: 保存资源 ${assetRelPath}`;
-    await this.git.commitAll(commitMsg);
-
-    return {
-      assetRelPath,
-      url: `/wiki-assets/${assetRelPath}`,
-    };
-  }
-
   /** A fresh name under assets/<topic>/ for an uploaded file. */
   private newAssetPath(topicSlug: string, filename: string): string {
-    const isExcalidrawSvg = filename.toLowerCase().endsWith('.excalidraw.svg');
-    const plainExt = path.extname(filename).toLowerCase() || '.png';
+    const ext = path.extname(filename).toLowerCase() || '.png';
     // Assets are served from the app's own origin: only pictures and films may be stored,
     // never something a browser would open as a page (.html etc.).
-    if (!isExcalidrawSvg && !ASSET_EXTENSIONS.has(plainExt)) {
-      throw new WikiError(`不支持的文件类型：${plainExt}`, 400, 'invalid_asset_type');
+    if (!ASSET_EXTENSIONS.has(ext)) {
+      throw new WikiError(`不支持的文件类型：${ext}`, 400, 'invalid_asset_type');
     }
-    const ext = isExcalidrawSvg ? '.excalidraw.svg' : plainExt;
-    const rawBase = isExcalidrawSvg
-      ? filename.slice(0, -'.excalidraw.svg'.length)
-      : path.basename(filename, path.extname(filename));
-    const baseName = toSafeSegment(rawBase, 'diagram');
+    const baseName = toSafeSegment(path.basename(filename, path.extname(filename)), 'diagram');
     return `assets/${toSafeSegment(topicSlug, 'misc')}/${baseName}-${Date.now().toString(36)}${ext}`;
   }
 

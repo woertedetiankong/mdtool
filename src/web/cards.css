@@ -1197,11 +1197,11 @@ a.room-plate {
   padding-inline: 10px;
 }
 
-.sidebar-atlas-btn {
+.sidebar-wall-btn {
   margin-bottom: 2px;
 }
 
-.sidebar-atlas-btn.active {
+.sidebar-wall-btn.active {
   background: var(--bg-elevated);
   color: var(--text-primary);
   font-weight: 600;

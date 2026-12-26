@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { after, before, test } from 'node:test';
 import { WikiError, WikiService } from '../src/server/wikiService.ts';
 
@@ -120,73 +121,11 @@ test('_index.md cannot be deleted; missing notes report not_found', async () => 
 });
 
 test('assets: pictures and films only, Chinese topic names kept', async () => {
-  assert.equal(
-    await codeOfAsync(wiki.saveAsset('x', 'page.html', undefined, { textContent: '<h1>hi</h1>' })),
-    'invalid_asset_type',
-  );
-  const saved = await wiki.saveAsset('分布式锁', '架构 图.png', Buffer.from('png').toString('base64'));
+  assert.equal(await codeOfAsync(wiki.saveUpload('x', 'page.html', Readable.from(['<h1>hi</h1>']))), 'invalid_asset_type');
+  const saved = await wiki.saveUpload('分布式锁', '架构 图.png', Readable.from(['png']));
   assert.match(saved.assetRelPath, /^assets\/分布式锁\/架构-图-[a-z0-9]+\.png$/);
-  assert.equal(
-    await codeOfAsync(
-      wiki.saveAsset('x', 'a.excalidraw.svg', undefined, {
-        textContent: '<svg/>',
-        overwritePath: 'topics/redis.md',
-      }),
-    ),
-    'invalid_asset_path',
-  );
-});
-
-test('tree: a note carries its first local image and the name under its 名字 heading', async () => {
-  const saved = await wiki.saveAsset('reward-flat', 'curves.png', Buffer.from('png').toString('base64'));
-  const body = [
-    '---',
-    'name: reward-flat',
-    'tags: [phenomenon, 症状/奖励涨成绩不涨]',
-    '---',
-    '',
-    '# 奖励上涨，评估不涨',
-    '',
-    '## 现象',
-    '',
-    '```md',
-    '![in a code block](../../assets/not-this.png)',
-    '```',
-    '',
-    '![remote](https://example.com/x.png)',
-    '![动画不算封面](../../assets/reward-flat/explainer.html#overfit)',
-    `![曲线](../../${saved.assetRelPath})`,
-    '',
-    '## 名字',
-    '',
-    '**过拟合训练集**（overfitting）。模型记住了训练题的答案。',
-    '',
-    '## 成因',
-    '',
-    '训练数据太少。',
-    '',
-  ].join('\n');
-  await wiki.writeDocument('topics/phenomena/reward-flat.md', body);
-  await wiki.writeDocument(
-    'topics/phenomena/no-picture.md',
-    '# 没有图\n\n![missing](../../assets/gone/none.png)\n![outside](../../../etc/secret.png)\n',
-  );
-
-  const files = new Map<string, { cover?: string; term?: string }>();
-  const walk = (nodes: ReturnType<WikiService['getTree']>) => {
-    for (const n of nodes) {
-      if (n.type === 'file') files.set(n.path, n);
-      if (n.children) walk(n.children);
-    }
-  };
-  walk(wiki.getTree());
-
-  const entry = files.get('topics/phenomena/reward-flat.md');
-  assert.equal(entry?.cover, saved.assetRelPath);
-  assert.equal(entry?.term, '过拟合训练集（overfitting）');
-  const bare = files.get('topics/phenomena/no-picture.md');
-  assert.equal(bare?.cover, undefined);
-  assert.equal(bare?.term, undefined);
+  // An upload is committed together with the note that shows it
+  await wiki.writeDocument('topics/lock.md', `# 锁\n\n![架构图](../${saved.assetRelPath})\n`);
 });
 
 test('every save is committed (nothing is left uncommitted in the wiki)', () => {

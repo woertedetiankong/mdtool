@@ -10,7 +10,6 @@ import {
   FolderOpen,
   GalleryVerticalEnd,
   Inbox,
-  LineChart,
   MoonStar,
   PanelLeftClose,
   Plus,
@@ -31,11 +30,9 @@ interface SidebarProps {
   dreamStatus: DreamStatus | null;
   activePath: string;
   /** What the main area shows; a note is highlighted only while one is read as a page. */
-  view: 'cards' | 'doc' | 'atlas';
+  view: 'cards' | 'doc';
   cardCount: number;
-  phenomenaCount: number;
   onOpenCards: () => void;
-  onOpenAtlas: () => void;
   onNewCard: () => void;
   onSelect: (path: string) => void;
   onOpenSearch: () => void;
@@ -68,9 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activePath,
   view,
   cardCount,
-  phenomenaCount,
   onOpenCards,
-  onOpenAtlas,
   onNewCard,
   onSelect,
   onOpenSearch,
@@ -224,22 +219,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <button
         type="button"
-        className={`sidebar-atlas-btn ${view === 'cards' ? 'active' : ''}`}
+        className={`sidebar-wall-btn ${view === 'cards' ? 'active' : ''}`}
         onClick={onOpenCards}
       >
         <GalleryVerticalEnd size={15} />
         <span>卡片墙</span>
         <span className="count">{cardCount}</span>
-      </button>
-      <button
-        type="button"
-        className={`sidebar-atlas-btn ${view === 'atlas' ? 'active' : ''}`}
-        onClick={onOpenAtlas}
-        title="按症状浏览训练现象"
-      >
-        <LineChart size={15} />
-        <span>训练现象</span>
-        <span className="count">{phenomenaCount}</span>
       </button>
 
       <div className="sidebar-notes-head">

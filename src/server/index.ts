@@ -550,30 +550,6 @@ export async function createServer(options: ServerOptions) {
     }
   });
 
-  // Upload pasted image or save/overwrite .excalidraw.svg asset
-  app.post('/api/assets', async (req, res) => {
-    const { topicSlug, filename, data, textContent, overwritePath } = req.body as {
-      topicSlug?: string;
-      filename?: string;
-      data?: string;
-      textContent?: string;
-      overwritePath?: string;
-    };
-    if (!data && typeof textContent !== 'string') {
-      res.status(400).json({ error: 'Missing image or SVG payload' });
-      return;
-    }
-    try {
-      const saved = await wiki.saveAsset(topicSlug || 'misc', filename || 'paste.png', data, {
-        textContent,
-        overwritePath,
-      });
-      res.json(saved);
-    } catch (err) {
-      sendError(res, err);
-    }
-  });
-
   // Upload a picture or a film for a card: the raw file as the body, streamed to disk
   app.post('/api/assets/file', async (req, res) => {
     const text = (value: unknown) => (typeof value === 'string' ? value : '');

@@ -15,7 +15,6 @@ import {
   Calendar,
   Check,
   Copy,
-  Download,
   Flame,
   ImageOff,
   Inbox,
@@ -25,8 +24,6 @@ import {
   Maximize2,
   MessageSquareWarning,
   Minimize2,
-  PenTool,
-  RotateCcw,
   Sparkles,
   Tag,
   X,
@@ -35,7 +32,6 @@ import {
 } from 'lucide-react';
 import { resolveWikiRelativePath } from '../api';
 import type { BacklinkItem } from '../types';
-import { extractOriginMermaidMap } from '../utils/fencedBlocks';
 import {
   parseFrontmatterClient,
   preprocessWikiLinks,
@@ -76,10 +72,7 @@ interface MarkdownRendererProps {
   onNavigateDoc?: (targetPath: string) => void;
   onClickTag?: (tag: string) => void;
   onEditMermaid?: (blockIndex: number, code: string) => void;
-  onOpenMermaidWhiteboard?: (blockIndex: number, code: string) => void;
   onEditSvg?: (blockIndex: number, code: string) => void;
-  onEditExcalidrawAsset?: (assetRelPath: string, assetUrl: string) => void;
-  onRestoreMermaidFromWhiteboard?: (rawImageSrc: string, originalMermaid: string) => void;
   /** Reports the rendered H2/H3 headings (with the ids they carry in the DOM) for a table of contents. */
   onHeadings?: (headings: TocHeading[]) => void;
 }
@@ -203,14 +196,10 @@ interface MdContextValue {
    */
   fromOthers: boolean;
   bare: boolean;
-  originMermaidMap: Record<string, string>;
   openLightbox: (src: string) => void;
   onNavigateDoc?: MarkdownRendererProps['onNavigateDoc'];
   onEditMermaid?: MarkdownRendererProps['onEditMermaid'];
-  onOpenMermaidWhiteboard?: MarkdownRendererProps['onOpenMermaidWhiteboard'];
   onEditSvg?: MarkdownRendererProps['onEditSvg'];
-  onEditExcalidrawAsset?: MarkdownRendererProps['onEditExcalidrawAsset'];
-  onRestoreMermaidFromWhiteboard?: MarkdownRendererProps['onRestoreMermaidFromWhiteboard'];
 }
 
 const MdContext = createContext<MdContextValue | null>(null);
@@ -316,8 +305,7 @@ function MdParagraph({ children, node, ...props }: React.JSX.IntrinsicElements['
     firstChild.type === 'element' &&
     firstChild.tagName === 'img' &&
     typeof firstChild.properties?.src === 'string' &&
-    (/\.excalidraw\.svg(\?.*)?$/i.test(firstChild.properties.src) ||
-      isExplainerPath(firstChild.properties.src))
+    isExplainerPath(firstChild.properties.src)
   ) {
     return <>{children}</>;
   }
@@ -336,10 +324,7 @@ function MdImage({
     assetVersion,
     assetBase,
     fromOthers,
-    originMermaidMap,
     openLightbox,
-    onEditExcalidrawAsset,
-    onRestoreMermaidFromWhiteboard,
   } = useMd();
 
   const rawSrc = typeof src === 'string' ? src : '';
@@ -367,95 +352,15 @@ function MdImage({
   }
 
   let resolvedSrc = rawSrc;
-  let assetRelPath = '';
 
   if (resolvedSrc && !/^(https?:|data:|\/wiki-assets\/)/i.test(resolvedSrc)) {
-    assetRelPath = resolveWikiRelativePath(docPath, safeDecode(resolvedSrc));
+    const assetRelPath = resolveWikiRelativePath(docPath, safeDecode(resolvedSrc));
     resolvedSrc = `${assetBase}${assetRelPath.split('/').map(encodeURIComponent).join('/')}`;
-  } else if (resolvedSrc.startsWith('/wiki-assets/')) {
-    assetRelPath = safeDecode(resolvedSrc.slice('/wiki-assets/'.length).split('?')[0]);
-    if (assetBase !== '/wiki-assets/') {
-      resolvedSrc = `${assetBase}${resolvedSrc.slice('/wiki-assets/'.length)}`;
-    }
+  } else if (resolvedSrc.startsWith('/wiki-assets/') && assetBase !== '/wiki-assets/') {
+    resolvedSrc = `${assetBase}${resolvedSrc.slice('/wiki-assets/'.length)}`;
   }
 
   if (isVideoPath(rawSrc)) return <Film src={resolvedSrc} alt={alt || ''} version={assetVersion} />;
-
-  const isExcalidraw = /\.excalidraw\.svg(\?.*)?$/i.test(rawSrc);
-  if (isExcalidraw && assetRelPath) {
-    const displayUrl = assetVersion
-      ? `${resolvedSrc}${resolvedSrc.includes('?') ? '&' : '?'}v=${assetVersion}`
-      : resolvedSrc;
-    // The parser percent-encodes non-ASCII paths; the map is keyed by the text as written
-    const originKey = rawSrc in originMermaidMap ? rawSrc : safeDecode(rawSrc);
-    const originMermaid = originMermaidMap[originKey];
-
-    return (
-      <div className="mermaid-card">
-        <div className="mermaid-toolbar">
-          <span className="mermaid-toolbar-title">
-            Excalidraw 白板图{alt && alt !== 'Excalidraw 白板图' ? ` · ${alt}` : ''}
-          </span>
-          <div className="mermaid-toolbar-actions">
-            {onEditExcalidrawAsset && (
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => onEditExcalidrawAsset(assetRelPath, resolvedSrc)}
-                title="在 Excalidraw 白板中打开并继续拖拽编辑"
-              >
-                <PenTool size={12} />
-                <span>白板继续编辑</span>
-              </button>
-            )}
-            {originMermaid && onRestoreMermaidFromWhiteboard && (
-              <button
-                className="btn btn-sm"
-                onClick={() =>
-                  onRestoreMermaidFromWhiteboard(originKey, originMermaid)
-                }
-                title="一键还原为转换前的原始 Mermaid 流程图"
-              >
-                <RotateCcw size={12} />
-                <span>还原 Mermaid</span>
-              </button>
-            )}
-            <button
-              className="btn btn-sm btn-ghost"
-              onClick={() => openLightbox(displayUrl)}
-              title="高清放大预览（支持自由缩放与滚动）"
-            >
-              <Maximize2 size={13} />
-            </button>
-            <a
-              className="btn btn-sm btn-ghost"
-              href={displayUrl}
-              download={assetRelPath.split('/').pop() || 'whiteboard.excalidraw.svg'}
-              title="下载 .excalidraw.svg 源文件"
-            >
-              <Download size={13} />
-            </a>
-          </div>
-        </div>
-        <div
-          className="mermaid-canvas svg-native-canvas"
-          onClick={() => openLightbox(displayUrl)}
-          title="点击打开高清缩放预览"
-        >
-          <img
-            src={displayUrl}
-            alt={alt || 'Excalidraw 白板图'}
-            style={{
-              margin: 0,
-              border: 'none',
-              width: 'auto',
-              maxWidth: '100%',
-              maxHeight: 760,
-            }}
-          />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <img src={resolvedSrc} alt={alt || ''} onClick={() => openLightbox(resolvedSrc)} {...props} />
@@ -603,7 +508,7 @@ function MdBlockquote({ children }: React.JSX.IntrinsicElements['blockquote'] & 
 }
 
 function MdPre({ children, node }: React.JSX.IntrinsicElements['pre'] & ExtraProps) {
-  const { theme, fromOthers, onEditMermaid, onOpenMermaidWhiteboard, onEditSvg } = useMd();
+  const { theme, fromOthers, onEditMermaid, onEditSvg } = useMd();
   const child = React.Children.toArray(children)[0];
   if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child)) {
     const cls = child.props.className || '';
@@ -618,11 +523,6 @@ function MdPre({ children, node }: React.JSX.IntrinsicElements['pre'] & ExtraPro
           theme={theme}
           isolated={fromOthers}
           onEdit={onEditMermaid && hasIndex ? () => onEditMermaid(blockIndex, rawCode) : undefined}
-          onOpenWhiteboard={
-            onOpenMermaidWhiteboard && hasIndex
-              ? () => onOpenMermaidWhiteboard(blockIndex, rawCode)
-              : undefined
-          }
         />
       );
     }
@@ -680,10 +580,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   onNavigateDoc,
   onClickTag,
   onEditMermaid,
-  onOpenMermaidWhiteboard,
   onEditSvg,
-  onEditExcalidrawAsset,
-  onRestoreMermaidFromWhiteboard,
   onHeadings,
 }) => {
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
@@ -699,9 +596,6 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     setLightboxMaximized(false);
     setLightboxNaturalWidth(0);
   }, []);
-
-  // Map excalidraw image raw src -> embedded original Mermaid source for 1-click restore
-  const originMermaidMap = useMemo(() => extractOriginMermaidMap(content), [content]);
 
   const { frontmatter, processedBody } = useMemo(() => {
     const parsed = parseFrontmatterClient(content);
@@ -752,15 +646,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       assetBase,
       fromOthers: isShared,
       bare,
-      originMermaidMap,
       openLightbox,
       onNavigateDoc,
       // Diagram editors draw the code live, so they are not offered for someone else's note
       onEditMermaid: isShared ? undefined : onEditMermaid,
-      onOpenMermaidWhiteboard: isShared ? undefined : onOpenMermaidWhiteboard,
       onEditSvg: isShared ? undefined : onEditSvg,
-      onEditExcalidrawAsset: isShared ? undefined : onEditExcalidrawAsset,
-      onRestoreMermaidFromWhiteboard: isShared ? undefined : onRestoreMermaidFromWhiteboard,
     }),
     [
       docPath,
@@ -771,14 +661,10 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
       assetBase,
       isShared,
       bare,
-      originMermaidMap,
       openLightbox,
       onNavigateDoc,
       onEditMermaid,
-      onOpenMermaidWhiteboard,
       onEditSvg,
-      onEditExcalidrawAsset,
-      onRestoreMermaidFromWhiteboard,
     ],
   );
 

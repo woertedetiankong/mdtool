@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
   FileDown,
@@ -7,7 +7,6 @@ import {
   Moon,
   MoreHorizontal,
   PanelLeftOpen,
-  PenTool,
   Pencil,
   Plus,
   Share2,
@@ -17,8 +16,7 @@ import {
 } from 'lucide-react';
 import { splitPrompt } from '../shared/card';
 import { localDateString } from '../shared/frontmatter';
-import { api, isApiError, relativePathToAsset } from './api';
-import { Atlas, PHENOMENA_DIR, collectPhenomena, isPhenomenon } from './components/Atlas';
+import { api, isApiError } from './api';
 import { CardComposer, mediaProblem } from './components/CardComposer';
 import { CopyPrompt, withTransition } from './components/CardPieces';
 import { CardReader } from './components/CardReader';
@@ -48,20 +46,8 @@ import {
   type CardNode,
 } from './utils/cards';
 import { confirmDiscard } from './utils/confirm';
-import {
-  replaceMermaidBlock,
-  replaceSvgBlock,
-  restoreMermaidFromWhiteboard,
-  updateMermaidWithWhiteboard,
-} from './utils/fencedBlocks';
+import { replaceMermaidBlock, replaceSvgBlock } from './utils/fencedBlocks';
 import { parseFrontmatterClient, type TocHeading } from './utils/markdownMeta';
-
-const ExcalidrawModal = lazy(() => import('./components/ExcalidrawModal'));
-
-type WhiteboardSession =
-  | { mode: 'mermaid'; blockIndex: number; code: string }
-  | { mode: 'edit-svg'; assetRelPath: string; assetUrl: string }
-  | { mode: 'new' };
 
 /** Thrown when the user declines to overwrite a note that changed on disk while they edited it. */
 class SaveCancelled extends Error {}
@@ -76,10 +62,10 @@ function slugifyTitle(title: string): string {
   return slug || `note-${Date.now().toString(36)}`;
 }
 
-/** Notes in the tree that are read as pages: not cards, not phenomena, not the index. */
+/** Notes in the tree that are read as pages: not cards, not the index. */
 function listLongNotes(nodes: TreeNode[]): TreeNode[] {
   return nodes.flatMap((n) =>
-    n.type === 'folder' ? listLongNotes(n.children ?? []) : n.card || isPhenomenon(n) || n.path === '_index.md' ? [] : [n],
+    n.type === 'folder' ? listLongNotes(n.children ?? []) : n.card || n.path === '_index.md' ? [] : [n],
   );
 }
 
@@ -94,9 +80,8 @@ export const App: React.FC = () => {
   const [stats, setStats] = useState<WikiStats | null>(null);
   const [dreamStatus, setDreamStatus] = useState<DreamStatus | null>(null);
   const [activePath, setActivePath] = useState<string>('');
-  // 'cards' = the wall, where the app opens; 'atlas' = the gallery of training-phenomenon entries;
-  // 'doc' = one note read as a page
-  const [view, setView] = useState<'cards' | 'doc' | 'atlas'>('cards');
+  // 'cards' = the wall, where the app opens; 'doc' = one note read as a page
+  const [view, setView] = useState<'cards' | 'doc'>('cards');
   const viewRef = useRef(view);
   viewRef.current = view;
   // The address says which card is open (#/card/…), so a reload or the Back button knows too
@@ -124,7 +109,6 @@ export const App: React.FC = () => {
 
   const [mermaidEdit, setMermaidEdit] = useState<{ index: number; code: string } | null>(null);
   const [svgEdit, setSvgEdit] = useState<{ index: number; code: string } | null>(null);
-  const [whiteboard, setWhiteboard] = useState<WhiteboardSession | null>(null);
   const [assetVersion, setAssetVersion] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -155,7 +139,7 @@ export const App: React.FC = () => {
   const editBaseVersionRef = useRef<string | undefined>(undefined);
   const hasUnsavedEdits = isEditing && editorDirty;
   const unsavedRef = useRef(false);
-  unsavedRef.current = hasUnsavedEdits || whiteboard !== null || composerDirty;
+  unsavedRef.current = hasUnsavedEdits || composerDirty;
 
   useEffect(() => {
     activePathRef.current = activePath;
@@ -340,11 +324,8 @@ export const App: React.FC = () => {
     [leaveEditor, showCard],
   );
 
-  const phenomenaCount = useMemo(() => collectPhenomena(tree).length, [tree]);
-
-  const goTo = (next: 'cards' | 'atlas') => {
-    if (!leaveEditor()) return;
-    setView(next);
+  const openWall = () => {
+    if (leaveEditor()) setView('cards');
   };
 
   /** Write a card: a new one, one that starts from a dropped file, or a change to one that exists. */
@@ -573,89 +554,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSaveWhiteboard = async (
-    svgText: string,
-    options: { replaceMermaid: boolean },
-  ) => {
-    if (!doc || !whiteboard) return;
-    const session = whiteboard;
-    setSaving(true);
-    lastSelfWriteRef.current = Date.now();
-    try {
-      const topicSlug =
-        doc.slug ||
-        doc.path.replace(/^topics\//, '').replace(/\.md$/i, '').replace(/\//g, '-') ||
-        'misc';
-
-      if (whiteboard.mode === 'edit-svg') {
-        await api.saveExcalidrawSvg({
-          topicSlug,
-          svgText,
-          overwritePath: whiteboard.assetRelPath,
-        });
-        setAssetVersion((v) => v + 1);
-        setWhiteboard(null);
-        await loadTree(doc.path);
-        notify(`白板图已更新并提交 Git (${whiteboard.assetRelPath})`);
-      } else {
-        const saved = await api.saveExcalidrawSvg({
-          topicSlug,
-          svgText,
-          filename: whiteboard.mode === 'mermaid' ? 'diagram.excalidraw.svg' : 'whiteboard.excalidraw.svg',
-        });
-        const relPath = relativePathToAsset(doc.path, saved.assetRelPath);
-        const imgMarkdown = `![Excalidraw 白板图](${relPath})`;
-
-        const res = await saveDocTransform(
-          (content) =>
-            session.mode === 'mermaid'
-              ? updateMermaidWithWhiteboard(
-                  content,
-                  session.blockIndex,
-                  imgMarkdown,
-                  options.replaceMermaid,
-                  session.code,
-                )
-              : `${content.trimEnd()}\n\n## 手绘白板图\n\n${imgMarkdown}\n`,
-          whiteboard.mode === 'mermaid'
-            ? `wiki: 将 ${doc.title} 的 Mermaid 图转为 Excalidraw 白板图`
-            : `wiki: 在 ${doc.title} 中新增 Excalidraw 白板图`,
-        );
-        setDoc(res.doc);
-        setAssetVersion((v) => v + 1);
-        setWhiteboard(null);
-        await loadTree(res.doc.path);
-        notify(res.hash ? `白板图已保存并提交 Git (${res.hash})` : '白板图已保存');
-      }
-    } catch (err) {
-      notify(`保存白板图失败：${(err as Error).message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleRestoreMermaid = async (rawImageSrc: string, originalMermaid: string) => {
-    if (!doc) return;
-    if (!window.confirm('确定将这张白板图一键还原为原始 Mermaid 流程图吗？（Git 历史仍保留白板版本，随时可切回）')) {
-      return;
-    }
-    setSaving(true);
-    lastSelfWriteRef.current = Date.now();
-    try {
-      const res = await saveDocTransform((content) => {
-        const next = restoreMermaidFromWhiteboard(content, rawImageSrc, originalMermaid);
-        if (next === content) throw new Error('未能在源文件中定位这张白板图，请改用「编辑」模式手动修改');
-        return next;
-      }, `wiki: 将 ${doc.title} 中的白板图还原为 Mermaid 流程图`);
-      setDoc(res.doc);
-      notify(res.hash ? `已还原为 Mermaid 流程图并提交 Git (${res.hash})` : '已还原为 Mermaid 流程图');
-    } catch (err) {
-      notify(`还原失败：${(err as Error).message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleCopyMarkdown = async () => {
     if (!doc) return;
     const cleanBody = parseFrontmatterClient(doc.content).body.trim();
@@ -694,41 +592,7 @@ export const App: React.FC = () => {
 
     const today = localDateString();
     const stem = target.split('/').pop()?.replace(/\.md$/i, '') || 'note';
-    const isPhenomenonEntry = target.startsWith(PHENOMENA_DIR);
-    // Same five sections, tags and "not yet known" wording as the /wiki 现象 skill mode
-    const phenomenonTemplate = `---
-name: ${stem}
-description: ${title || '用不知道名字的人会说的话，描述看到的症状'}
-tags: [phenomenon, open]
-updated: ${today}
-source: 手动创建
----
-
-# ${title || '未命名训练现象'}
-
-## 现象
-
-这次运行：日期、任务或环境、模型或机器人、算法、日志和配置的位置。
-
-看到了什么。把曲线图或截图粘贴到这里。
-
-## 对比
-
-尚未修复
-
-## 名字
-
-未验证
-
-## 成因
-
-未验证
-
-## 改法
-
-尚未修复
-`;
-    const template = isPhenomenonEntry ? phenomenonTemplate : `---
+    const template = `---
 name: ${stem}
 description: 一句话说明本篇覆盖什么技术问题与何时查阅
 tags: [note]
@@ -805,7 +669,7 @@ source: 手动创建
   );
   useEffect(() => {
     const isElsewhere = (target: EventTarget | null) =>
-      target instanceof Element && target.closest('.editor-layout, .modal-backdrop, .drawer-backdrop, .excalidraw-backdrop') !== null;
+      target instanceof Element && target.closest('.editor-layout, .modal-backdrop, .drawer-backdrop') !== null;
     const isMedia = (type: string) => /^(video|image)\//.test(type);
     const onDragOver = (e: DragEvent) => {
       const items = Array.from(e.dataTransfer?.items ?? []).filter((it) => it.kind === 'file');
@@ -881,9 +745,7 @@ source: 手动创建
           activePath={activePath}
           view={view}
           cardCount={cards.length}
-          phenomenaCount={phenomenaCount}
-          onOpenCards={() => goTo('cards')}
-          onOpenAtlas={() => goTo('atlas')}
+          onOpenCards={openWall}
           onNewCard={() => compose()}
           onSelect={openDoc}
           onOpenSearch={() => {
@@ -938,7 +800,7 @@ source: 手动创建
                 </nav>
               ) : (
                 <span className="breadcrumb">
-                  {view === 'cards' ? '卡片墙' : view === 'atlas' ? '训练现象' : doc?.path || activePath || '未选择文档'}
+                  {view === 'cards' ? '卡片墙' : doc?.path || activePath || '未选择文档'}
                 </span>
               )}
             </div>
@@ -972,25 +834,13 @@ source: 手动创建
                       aria-haspopup="menu"
                       aria-expanded={moreOpen}
                       onClick={() => setMoreOpen((v) => !v)}
-                      title="画白板、复制正文、导出 Word、删除"
+                      title="复制正文、分享、导出 Word、删除"
                     >
                       <MoreHorizontal size={14} />
                       <span>{exporting ? '正在导出…' : '更多'}</span>
                     </button>
                     {moreOpen && (
                       <div className="menu-pop" role="menu">
-                        <button
-                          role="menuitem"
-                          className="menu-item"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            setWhiteboard({ mode: 'new' });
-                          }}
-                          title="打开 Excalidraw 手绘白板新建一张架构图并插入当前笔记"
-                        >
-                          <PenTool size={14} />
-                          <span>画白板</span>
-                        </button>
                         <button
                           role="menuitem"
                           className="menu-item"
@@ -1084,15 +934,6 @@ source: 手动创建
                 onOpenDoc={openDoc}
               />
             )
-          ) : view === 'atlas' ? (
-            <Atlas
-              tree={tree}
-              theme={theme}
-              slugMap={slugMap}
-              assetVersion={assetVersion}
-              onOpenDoc={openDoc}
-              onNewPhenomenon={() => openNewDoc(PHENOMENA_DIR)}
-            />
           ) : loadingDoc && !doc ? (
             <div className="content-scroll" style={{ color: 'var(--text-muted)' }}>
               正在加载笔记...
@@ -1128,16 +969,7 @@ source: 手动创建
                       setSearchOpen(true);
                     }}
                     onEditMermaid={(index, code) => setMermaidEdit({ index, code })}
-                    onOpenMermaidWhiteboard={(blockIndex, code) =>
-                      setWhiteboard({ mode: 'mermaid', blockIndex, code })
-                    }
                     onEditSvg={(index, code) => setSvgEdit({ index, code })}
-                    onEditExcalidrawAsset={(assetRelPath, assetUrl) =>
-                      setWhiteboard({ mode: 'edit-svg', assetRelPath, assetUrl })
-                    }
-                    onRestoreMermaidFromWhiteboard={(rawSrc, originMermaid) =>
-                      void handleRestoreMermaid(rawSrc, originMermaid)
-                    }
                   />
                 </div>
 
@@ -1296,28 +1128,6 @@ source: 手动创建
         />
       )}
 
-      {whiteboard && (
-        <Suspense
-          fallback={
-            <div className="modal-backdrop">
-              <div className="modal-box" style={{ maxWidth: 360, padding: 28, textAlign: 'center' }}>
-                正在按需加载 Excalidraw 白板组件...
-              </div>
-            </div>
-          }
-        >
-          <ExcalidrawModal
-            mode={whiteboard.mode}
-            theme={theme}
-            initialMermaidCode={whiteboard.mode === 'mermaid' ? whiteboard.code : undefined}
-            existingAssetUrl={whiteboard.mode === 'edit-svg' ? whiteboard.assetUrl : undefined}
-            saving={saving}
-            onSaveSvg={handleSaveWhiteboard}
-            onClose={() => setWhiteboard(null)}
-          />
-        </Suspense>
-      )}
-
       {newDocOpen && (
         <div
           className="modal-backdrop"
@@ -1332,9 +1142,7 @@ source: 手动创建
             onSubmit={handleCreateDoc}
           >
             <div className="modal-header">
-              <span>
-                {newDocPath.startsWith(PHENOMENA_DIR) ? '记一条训练现象' : '新建本地技术笔记'}
-              </span>
+              <span>新建本地技术笔记</span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setNewDocOpen(false)}>
                 <X size={16} />
               </button>
@@ -1342,16 +1150,12 @@ source: 手动创建
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, marginBottom: 6, color: 'var(--text-secondary)' }}>
-                  {newDocPath.startsWith(PHENOMENA_DIR) ? '看到的症状（用作标题）' : '笔记标题'}
+                  笔记标题
                 </label>
                 <input
                   className="input"
                   autoFocus
-                  placeholder={
-                    newDocPath.startsWith(PHENOMENA_DIR)
-                      ? '例如：奖励上涨，评估不涨'
-                      : '例如：Redis 分布式锁续期踩坑'
-                  }
+                  placeholder="例如：Redis 分布式锁续期踩坑"
                   value={newDocTitle}
                   onChange={(e) => setNewDocTitle(e.target.value)}
                 />

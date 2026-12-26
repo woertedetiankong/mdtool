@@ -5,7 +5,6 @@ import {
   Download,
   Maximize2,
   Minimize2,
-  PenTool,
   Pencil,
   RotateCcw,
   X,
@@ -18,7 +17,6 @@ interface MermaidBlockProps {
   code: string;
   theme: 'light' | 'dark';
   onEdit?: () => void;
-  onOpenWhiteboard?: () => void;
   compact?: boolean;
   /** Show the rendered diagram as an image: used for notes written by someone else. */
   isolated?: boolean;
@@ -271,7 +269,6 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
   code,
   theme,
   onEdit,
-  onOpenWhiteboard,
   compact = false,
   isolated = false,
 }) => {
@@ -356,16 +353,6 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = ({
           <div className="mermaid-toolbar">
             <span className="mermaid-toolbar-title">{diagramKind(code)}</span>
             <div className="mermaid-toolbar-actions">
-              {onOpenWhiteboard && (
-                <button
-                  className="btn btn-sm"
-                  onClick={onOpenWhiteboard}
-                  title="一键转为 Excalidraw 手绘白板，自由拖拽布局与加批注"
-                >
-                  <PenTool size={12} />
-                  <span>白板编辑</span>
-                </button>
-              )}
               {onEdit && (
                 <button className="btn btn-sm" onClick={onEdit} title="分屏修改 Mermaid 源码">
                   <Pencil size={12} />

@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  extractOriginMermaidMap,
   findFencedBlocks,
   replaceMermaidBlock,
   replaceSvgBlock,
-  restoreMermaidFromWhiteboard,
-  updateMermaidWithWhiteboard,
 } from '../src/web/utils/fencedBlocks.ts';
 
 const F = '```';
@@ -49,47 +46,8 @@ test('refuses to edit when the block on disk is not the one the user saw', () =>
   assert.throws(() => replaceMermaidBlock(md, 5, 'x'), /未能在源文件中定位/);
 });
 
-test('whiteboard replace + restore round-trips the original diagram', () => {
-  const original = 'graph TD\nA["price $1 & $&"]-->B';
-  const md = `intro\n\n${F}mermaid\n${original}\n${F}\n\noutro\n`;
-  const img = '![Excalidraw 白板图](../assets/锁/diagram-abc.excalidraw.svg)';
-  const replaced = updateMermaidWithWhiteboard(md, 0, img, true, original);
-  assert.ok(!replaced.includes(`${F}mermaid`));
-  const map = extractOriginMermaidMap(replaced);
-  assert.deepEqual(map, { '../assets/锁/diagram-abc.excalidraw.svg': original });
-  const restored = restoreMermaidFromWhiteboard(replaced, '../assets/锁/diagram-abc.excalidraw.svg', original);
-  assert.equal(restored, md);
-});
-
-test('whiteboard append keeps the mermaid block', () => {
-  const md = `${F}mermaid\ngraph TD\nA-->B\n${F}\nafter\n`;
-  const out = updateMermaidWithWhiteboard(md, 0, '![x](a.excalidraw.svg)', false);
-  assert.equal(out, `${F}mermaid\ngraph TD\nA-->B\n${F}\n\n![x](a.excalidraw.svg)\nafter\n`);
-});
-
 test('CRLF documents', () => {
   const md = `${F}mermaid\r\ngraph TD\r\nA-->B\r\n${F}\r\nafter\r\n`;
   const out = replaceMermaidBlock(md, 0, 'graph TD\nX-->Y', 'graph TD\nA-->B');
   assert.ok(out.startsWith(`${F}mermaid\r\ngraph TD\nX-->Y\n${F}\r\nafter`));
-});
-
-test('whiteboard restore inside a blockquote or list keeps the prefix on every line', () => {
-  const original = 'graph TD\nA-->B\n\nB-->C';
-  const img = '![Excalidraw 白板图](a.excalidraw.svg)';
-  for (const prefix of ['> ', '  ', '> > ']) {
-    const quoted = original
-      .split('\n')
-      .map((l) => `${prefix}${l}`)
-      .join('\n');
-    const md = `intro\n\n${prefix}${F}mermaid\n${quoted}\n${prefix}${F}\n\nafter\n`;
-    const replaced = updateMermaidWithWhiteboard(md, 0, img, true, original);
-    assert.ok(replaced.includes(`${prefix}${img}\n`), replaced);
-    const restored = restoreMermaidFromWhiteboard(replaced, 'a.excalidraw.svg', original);
-    assert.equal(restored, md, `prefix ${JSON.stringify(prefix)}`);
-    // the restored block is found again as the same diagram, so "after" stays outside the fence
-    const blocks = findFencedBlocks(restored).filter((b) => b.lang === 'mermaid');
-    assert.equal(blocks.length, 1);
-    assert.equal(blocks[0].body, original);
-    assert.ok(blocks[0].closed);
-  }
 });

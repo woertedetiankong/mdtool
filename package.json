@@ -19,8 +19,6 @@
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@excalidraw/excalidraw": "^0.18.1",
-    "@excalidraw/mermaid-to-excalidraw": "^3.6.0",
     "commander": "^12.1.0",
     "docx": "^9.5.1",
     "dompurify": "^3.5.0",
