@@ -114,6 +114,8 @@ Choose by what the idea is:
 
 Then put it on the card with a relative path (`../../assets/<slug>/film.mp4`; `../assets/...` from a note directly under `topics/`).
 
+A card about how a piece of code runs may carry a second film on its back, a code walkthrough (end of Mode 4). Most cards need none.
+
 ### Step 5: Targeted Update to `_index.md`
 Add or update one line per card under `## 卡片` (`## Cards`), the claim word for word: `- [[slug]] — <the claim>（\`topics/cards/<slug>.md\`）`. Cards of one set stand together in their order. Avoid blindly rewriting the entire file and losing other entries. Leave the `## 从这里开始` / `## Where to start` map at the top to `/wiki organize`, except to add one line when you open a brand-new domain.
 
@@ -201,6 +203,13 @@ A card's film is 8 to 30 seconds long and silent: flat shapes on one coloured gr
 **A still** is a script with one scene and no words, `film({ ink: 'pine', scenes: [{ draw: () => [ … ] }] })`, saved as `<WIKI_DIR>/assets/<slug>/still.js`. The command with `--still` writes `still.png` beside it. The same checks apply.
 
 **A video from another tool** (one the user recorded, or had a video generator make) goes on the card like any recording (Mode 1, Step 4). When the user wants a prompt for such a tool, give them the card's lines followed by the brief above, word for word.
+
+**A code walkthrough** is a second film, on the back of a card about how a piece of code runs. It is optional. Make one when the user asks (`加代码版`), or when the card explains a stretch of code and the order of its steps, its branches or its loop are the point. A claim, a command, a setting or a lesson from a bug needs only the picture on the front. When in doubt leave it out: a card without one lacks nothing. The front film stays as it is, for someone who has never seen the code.
+1. **Run the code first.** Follow one real input from start to end and note what each step takes in and hands on. The order of the steps and every number on screen come from that run, never from memory or from reading alone. Work on copies or in memory, so that the project stays as it was. Where the project's own documentation says something else than the run showed, follow the code, and tell the user which file is wrong and how; leave the documentation as it is unless they ask.
+2. **Draw the shape the code has.** Steps in a row are a line, a decision is a fork, a repeat is a loop, parts put together into a whole are a tree. The chart keeps its place through the film and lights up along the path this input takes; branches it did not take stay unlit. Beside it stand the values at that step.
+3. **Name the function and its file** at every step, so that the viewer can open it.
+4. **Same stage, same checks, same ink as the front film**, 30 seconds at most. The script is `walkthrough.js` in the card's folder, and the command writes `walkthrough.mp4` and `walkthrough.jpg` beside it. It is watched full screen, so names and values may stand in the picture, at size 40 or more. When the wiki already has one (`assets/*/walkthrough.js`), start from its helpers.
+5. **It opens the back**, under `**照代码再走一遍**（点开全屏看，字才清楚）` (`**The same thing in code** (open it full screen to read it)`). Below it come the same steps as a numbered list with their function names. The `证据范围` entry names the version of the code (its commit), the input that was followed, and the branches this run did not take.
 
 **When the command cannot run**: it needs Chrome or Edge, and ffmpeg for the mp4, and says which one is missing. Leave the card without its picture line, and tell the user what to install and that `/wiki 短片 <slug>` adds the film later.
 
