@@ -1,3 +1,11 @@
+/* The degree sign of a Chinese serif is a whole character wide and leaves a hole after a number.
+   Georgia's (on every Mac and Windows machine) is not. */
+@font-face {
+  font-family: 'Narrow Degree';
+  src: local('Georgia');
+  unicode-range: U+B0;
+}
+
 :root {
   /* Paper style (纸面图解), shared with the course videos and the animated explainers:
      warm paper, ink, cards with a soft shadow, a teal accent, highlighter yellow, stamp red. */
@@ -37,7 +45,7 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* Reading face: a Chinese serif where the system has one, the UI sans where it does not
      (Windows ships no screen-quality Chinese serif, and nothing is fetched from the network). */
-  --font-serif: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'PingFang SC',
+  --font-serif: 'Narrow Degree', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'PingFang SC',
     'Microsoft YaHei', sans-serif;
   /* Latin display face for terms and titles */
   --font-word: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Songti SC', serif;

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FlipHorizontal2, ImagePlus, Trash2 } from 'lucide-react';
+import { ImagePlus, Trash2 } from 'lucide-react';
 import {
   CARDS_DIR,
   CARD_TAG,
@@ -114,7 +114,6 @@ export const CardComposer: React.FC<CardComposerProps> = ({
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [picture, setPicture] = useState<Picture | null>(null);
   const [pictureChanged, setPictureChanged] = useState(false);
-  const [side, setSide] = useState<'front' | 'back'>('front');
   const [saving, setSaving] = useState(false);
   const [over, setOver] = useState(false);
   const [unplayable, setUnplayable] = useState(false);
@@ -438,7 +437,7 @@ export const CardComposer: React.FC<CardComposerProps> = ({
 
         <div className="room-text">
           <Lines
-            className={`room-claim ${side === 'back' ? 'is-small' : ''}`}
+            className="room-claim"
             placeholder="一句话，说清一件事"
             aria-label="标题：一句话"
             autoFocus={!card}
@@ -450,21 +449,20 @@ export const CardComposer: React.FC<CardComposerProps> = ({
             }}
           />
           <Lines
-            key={side}
-            className="room-body"
-            placeholder={
-              side === 'front'
-                ? '两三句话，像讲给朋友听。'
-                : '背面留给要用的时候查：命令、数字、可以怎么对 AI 说、怎么看出做对了、出处。'
-            }
-            aria-label={side === 'front' ? '正面' : '背面'}
-            {...field(side)}
+            className="room-body is-lead"
+            placeholder="两三句话，像讲给朋友听。"
+            aria-label="正文"
+            {...field('front')}
           />
-          {side === 'front' && tooLong && <p className="room-hint">有点长了，看一眼读不完。细节可以放到背面。</p>}
-          <button type="button" className="room-pill room-flip" onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))}>
-            <FlipHorizontal2 size={15} />
-            <span>{side === 'front' ? (draft.back ? '翻到背面' : '写背面') : '翻回正面'}</span>
-          </button>
+          {tooLong && <p className="room-hint">有点长了，看一眼读不完。细节可以放到下面。</p>}
+          <div className="room-details">
+            <Lines
+              className="room-body"
+              placeholder="细节留给要用的时候查：命令、数字、可以怎么对 AI 说、怎么看出做对了、出处。"
+              aria-label="细节"
+              {...field('back')}
+            />
+          </div>
         </div>
       </div>
 
