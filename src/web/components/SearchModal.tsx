@@ -139,7 +139,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         <div className="modal-body" style={{ maxHeight: 440 }}>
           {!query.trim() && !activeTag ? (
             <div style={{ padding: '24px 8px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13.5 }}>
-              会搜到所有卡片（包括背面）和长笔记
+              会搜到所有卡片（包括细节）和长笔记
             </div>
           ) : loading ? (
             <div style={{ padding: '20px 8px', textAlign: 'center', color: 'var(--text-muted)', fontSize: 13.5 }}>

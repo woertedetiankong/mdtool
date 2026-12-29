@@ -283,6 +283,14 @@ export const CardReader: React.FC<CardReaderProps> = ({
     return () => document.removeEventListener('mousedown', onDown);
   }, [menuOpen]);
 
+  const author = link ? (
+    <a href={link} target="_blank" rel="noreferrer" title={link}>
+      {by || hostOf(link)}
+      <ArrowUpRight size={15} />
+    </a>
+  ) : (
+    by
+  );
   const text = (markdown: string) => (
     <MarkdownRenderer
       content={markdown}
@@ -327,6 +335,17 @@ export const CardReader: React.FC<CardReaderProps> = ({
             <span>
               {view === 'text' && `${set} `}
               {run.findIndex((c) => c.path === card.path) + 1} / {run.length}
+            </span>
+          )}
+          {view === 'film' && (sharedFrom || author) && (
+            <span className="room-source">
+              {sharedFrom && (
+                <span className="room-shared" title={`来自 ${sharedFrom} 的分享，署名由对方自己填写`}>
+                  <Inbox size={13} />
+                  <span>来自 {sharedFrom} 的分享（署名自填）</span>
+                </span>
+              )}
+              {author && <span className="room-by">{author}</span>}
             </span>
           )}
         </span>
@@ -420,18 +439,7 @@ export const CardReader: React.FC<CardReaderProps> = ({
               <Claim text={card.title} />
             </h1>
             {front && <div className="room-lead">{text(front)}</div>}
-            {(by || link) && (
-              <p className="room-by">
-                {link ? (
-                  <a href={link} target="_blank" rel="noreferrer" title={link}>
-                    {by || hostOf(link)}
-                    <ArrowUpRight size={15} />
-                  </a>
-                ) : (
-                  by
-                )}
-              </p>
-            )}
+            {author && <p className="room-by">{author}</p>}
             {back && <div className="room-details">{text(back)}</div>}
             <p className="room-meta">
               {(card.tags ?? [])

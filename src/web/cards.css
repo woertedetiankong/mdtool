@@ -584,6 +584,8 @@
   --ground: var(--bg-app);
   --on: var(--text-primary);
   --line: color-mix(in srgb, var(--on) 30%, transparent);
+  /* The height that is not the picture's: the bar, the foot and some air */
+  --bars: 170px;
   position: fixed;
   inset: 0;
   z-index: 900;
@@ -807,12 +809,12 @@
 .room-picture {
   --ratio: 1.7778;
   min-width: 0;
-  width: min(100% - 112px, calc((100vh - 170px) * var(--ratio)));
+  width: min(100% - 112px, calc((100vh - var(--bars)) * var(--ratio)));
 }
 
 /* A film on its own ground needs no margin: its colour runs on into the room */
 .room.is-poster:not(.is-writing) .room-plate {
-  width: min(100%, calc((100vh - 170px) * var(--ratio)));
+  width: min(100%, calc((100vh - var(--bars)) * var(--ratio)));
 }
 
 .room-plate {
@@ -1058,6 +1060,46 @@ a.room-plate {
 
 .room-by a:hover {
   border-bottom-color: var(--on);
+}
+
+/* Who sent the card and whose words it holds, under its title while the film is on */
+.room-where .room-source {
+  display: flex;
+  gap: 14px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.room-source .room-shared {
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  font-size: inherit;
+  opacity: 1;
+}
+
+.room-source .room-shared svg {
+  flex: none;
+}
+
+.room-source .room-shared span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 1;
+}
+
+.room-source .room-by {
+  flex: none;
+  max-width: 60%;
+  margin: 0;
+  overflow: hidden;
+  font-size: inherit;
+  text-overflow: ellipsis;
+  opacity: 1;
+}
+
+.room-source .room-by a:focus-visible {
+  outline-offset: -2px;
 }
 
 .room-meta {
@@ -1409,8 +1451,25 @@ a.room-plate {
     display: none;
   }
 
-  .room:not(.is-writing) .room-where {
+  .room.is-text:not(.is-writing) .room-where {
     display: none;
+  }
+
+  /* The title has a line of its own under the controls */
+  .room.is-film:not(.is-writing) {
+    --bars: 216px;
+  }
+
+  .room.is-film:not(.is-writing) .room-bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: 12px;
+  }
+
+  .room.is-film:not(.is-writing) .room-where {
+    order: 1;
+    flex-basis: 100%;
+    padding: 8px 12px 0;
   }
 
   .room .room-lead .markdown-body {
